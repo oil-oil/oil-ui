@@ -44,6 +44,14 @@ It works right after installation with zero configuration. When a newer version 
 
 If you use DeepSeek Harness, install the native plugin [dsh-oil-ui](https://github.com/oil-oil/dsh-oil-ui) (`dsh plugin --profile web add github:oil-oil/dsh-oil-ui`; it bundles the free edition and automatically detects a local Oil UI Pro installation).
 
+### Also included: open-source motion skill `oil-motion-effect`
+
+Give AI-built interfaces a tactile, high-craft feel: presses respond right away, popovers emerge from their trigger, and exits settle cleanly—with a built-in checker that captures frame-by-frame contact sheets to inspect motion feel. [Live demos & overview →](https://ui.oiloil.org/en/motion-effect/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=motion-effect)
+
+```bash
+npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect
+```
+
 ## Usage
 
 Tell your agent what you want to build, review, or redesign:
@@ -116,7 +124,7 @@ The open-source version takes a new page from a blank start to a distinctive des
 | Scene layouts, visuals, and state checks for mini-games | | ✓ |
 | Included free companion `oil-art-landing`: rich desktop & mobile art landing anchors + product-tailored derivation, with foreground-occlusion handoff | | ✓ |
 
-Oil UI Pro costs $19.99: a one-time purchase with lifetime updates (+ 100 image generation credits and `oil-art-landing` included free). Get it at [ui.oiloil.org/pro](https://ui.oiloil.org/en/pro/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=comparison-table-pro), or run `npx github:oil-oil/oil-cli install oil-ui-pro` to let your agent guide sign-in, payment, and installation.
+Oil UI Pro costs $19.99: a one-time purchase with lifetime updates (+ 100 image generation credits and `oil-art-landing` included free, and it also automatically installs `oil-motion-effect`). Get it at [ui.oiloil.org/pro](https://ui.oiloil.org/en/pro/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=comparison-table-pro), or run `npx github:oil-oil/oil-cli install oil-ui-pro` to let your agent guide sign-in, payment, and installation.
 
 ## Version checks
 
@@ -124,7 +132,6 @@ Each time it is used, the Skill checks for a newer version at most once every 10
 
 ## Use with
 
-- [oil-motion](https://github.com/oil-oil/oil-motion): Turn generated videos or frame sequences into web animation controlled by scrolling or dragging, such as product teardowns or camera fly-throughs.
 - [oil-tone](https://github.com/oil-oil/oil-tone): Rewrites headings, descriptions, and intro copy so they read naturally and clearly in Chinese or English.
 - [Oil Studio](https://studio.oiloil.org/en/?utm_source=github&utm_medium=readme&utm_campaign=oil-ui): Native Apple Silicon Mac screen recorder for capturing auto-zoom product demo videos of your finished UI and cutting voice-overs by editing transcript text.
 

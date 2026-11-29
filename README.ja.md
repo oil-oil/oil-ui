@@ -44,6 +44,14 @@ npx skills add oil-oil/oil-ui
 
 DeepSeek Harness をお使いの場合はネイティブプラグイン [dsh-oil-ui](https://github.com/oil-oil/dsh-oil-ui)（`dsh plugin --profile web add github:oil-oil/dsh-oil-ui`）をご利用ください。
 
+### オープンソースのモーションスキルも同梱：`oil-motion-effect`
+
+AI が作った画面に上質な手触りを与えます。押せばすぐに反応し、ポップオーバーはトリガーの位置から現れてすっきりと閉じます。検査スクリプトを内蔵し、コマ送りのフレーム画像で動きの感触まで確認できます。[ライブデモと紹介 →](https://ui.oiloil.org/ja/motion-effect/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=motion-effect)
+
+```bash
+npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect
+```
+
 ## 使い方
 
 必要なことをエージェントに伝えてください。たとえば：
@@ -107,7 +115,7 @@ DeepSeek Harness をお使いの場合はネイティブプラグイン [dsh-oil
 | ミニゲームのシーンのレイアウト、ビジュアル、状態のチェック | | ✓ |
 | 無料同梱 `oil-art-landing`：デスクトップ＆モバイル向けの多彩なランディングページ表現＋プロダクト向け派生ルール、前景レイヤー付き実装に対応 | | ✓ |
 
-Oil UI Pro は $19.99（買い切り・生涯アップデート、画像生成 100 クレジットと `oil-art-landing` 無料同梱）です。[ui.oiloil.org/pro](https://ui.oiloil.org/ja/pro/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=comparison-table-pro) でご購入いただけます。
+Oil UI Pro は $19.99（買い切り・生涯アップデート、画像生成 100 クレジットと `oil-art-landing` 無料同梱、`oil-motion-effect` も自動でインストール）です。[ui.oiloil.org/pro](https://ui.oiloil.org/ja/pro/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=comparison-table-pro) でご購入いただけます。
 
 ## バージョンの確認
 
@@ -115,7 +123,6 @@ Oil UI Pro は $19.99（買い切り・生涯アップデート、画像生成 1
 
 ## 組み合わせて使う
 
-- [oil-motion](https://github.com/oil-oil/oil-motion)：生成した動画や連番フレームをスクロール・ドラッグ連動の Web アニメーションに変換します。
 - [oil-tone](https://github.com/oil-oil/oil-tone)：見出しや説明文を自然で読みやすい文章に整えます。
 
 ## ライセンス

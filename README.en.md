@@ -1,1 +1,1 @@
-The English README is now the default: see [README.md](README.md). 中文版见 [README.zh-CN.md](README.zh-CN.md). 日本語版は [README.ja.md](README.ja.md) をご覧ください。
+The English README is now the default: see [README.md](README.md) (including the open-source motion skill [`oil-motion-effect`](https://ui.oiloil.org/en/motion-effect/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=motion-effect): `npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect`). 中文版见 [README.zh-CN.md](README.zh-CN.md). 日本語版は [README.ja.md](README.ja.md) をご覧ください。

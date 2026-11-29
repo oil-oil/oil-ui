@@ -44,6 +44,14 @@ npx skills add oil-oil/oil-ui
 
 如果使用 DeepSeek Harness，可安装原生插件 [dsh-oil-ui](https://github.com/oil-oil/dsh-oil-ui)（`dsh plugin --profile web add github:oil-oil/dsh-oil-ui`，内置免费版，并会自动识别本机已装的 Oil UI Pro）。
 
+### 另附开源动效 Skill：`oil-motion-effect`
+
+让 AI 做的界面动起来有高级感：点了有回应，弹层从触发处出现，收起干净利落；自带体检脚本，逐帧检查手感。[在线演示与介绍 →](https://ui.oiloil.org/motion-effect/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=motion-effect)
+
+```bash
+npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect
+```
+
 ## 使用
 
 直接把任务告诉 Agent，例如：
@@ -114,7 +122,7 @@ npx skills add oil-oil/oil-ui
 | 小游戏的场景布局、视觉和状态检查 | | ✓ |
 | 免费附赠 `oil-art-landing`：丰富的桌面与移动 App 艺术官网视觉锚点 + 按业务派生，支持前景遮挡落地 | | ✓ |
 
-Oil UI Pro 99 元，一次买断，永久更新（送 100 生图积分并免费附赠 `oil-art-landing`），在 [ui.oiloil.org/pro](https://ui.oiloil.org/pro/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=comparison-table-pro) 购买，或运行 `npx github:oil-oil/oil-cli install oil-ui-pro` 由 Agent 带你登录、付款并装好。
+Oil UI Pro 99 元，一次买断，永久更新（送 100 生图积分并免费附赠 `oil-art-landing`，也会自动装上 `oil-motion-effect`），在 [ui.oiloil.org/pro](https://ui.oiloil.org/pro/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=comparison-table-pro) 购买，或运行 `npx github:oil-oil/oil-cli install oil-ui-pro` 由 Agent 带你登录、付款并装好。
 
 ## 版本检查
 
@@ -122,7 +130,6 @@ Oil UI Pro 99 元，一次买断，永久更新（送 100 生图积分并免费�
 
 ## 搭配使用
 
-- [oil-motion](https://github.com/oil-oil/oil-motion)：用生成的视频或序列帧做随滚动、拖动变化的网页动画，比如产品拆解、镜头穿越。
 - [oil-tone](https://github.com/oil-oil/oil-tone)：把页面上的标题、说明和介绍改得自然、清楚、好读，中英文都能用。
 - [Oil Studio](https://studio.oiloil.org/?utm_source=github&utm_medium=readme-zh&utm_campaign=oil-ui)：Apple Silicon Mac 原生自动缩放录屏工具，做完界面后直接录制高质感产品演示视频，并支持离线 Whisper 按字剪画面。
 - [Oil Book 相关文章](https://book.oiloil.org/articles/ai-ui-design?utm_source=github&utm_medium=referral&utm_campaign=oil-ui-readme-zh)：想看平时怎么挑高审美模型、做多方向对比和微调界面细节，可以参考《如何使用 AI 做出有高级感的设计》和[《如何从 0 到 1 Vibe Coding 一个个人网站》](https://book.oiloil.org/articles/vibe-coding-website-from-scratch?utm_source=github&utm_medium=referral&utm_campaign=oil-ui-readme-zh)。
