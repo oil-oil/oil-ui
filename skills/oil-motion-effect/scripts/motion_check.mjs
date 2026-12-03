@@ -52,8 +52,9 @@ async function launch() {
   const profile = mkdtempSync(join(tmpdir(), "oil-motion-check-"));
   const chrome = spawn(findChrome(), ["--headless=new", "--use-mock-keychain", "--password-store=basic", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
   const portFile = join(profile, "DevToolsActivePort");
-  for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
-  if (!existsSync(portFile)) throw new Error("Chrome 没有在 10 秒内启动调试端口。");
+  // 机器忙的时候（CI 上并行跑测试、冷启动）Chrome 起得慢，多等一会儿比误报启动失败好
+  for (let i = 0; i < 300 && !existsSync(portFile); i++) await sleep(100);
+  if (!existsSync(portFile)) throw new Error("Chrome 没有在 30 秒内启动调试端口。");
   const [port, path] = readFileSync(portFile, "utf8").trim().split("\n");
   const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
   await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = () => fail(new Error("连不上 Chrome 调试端口。")); });
