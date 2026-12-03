@@ -59,7 +59,7 @@ document.querySelectorAll('.ai-stream-box').forEach((box) => {
 
 - **常见错法**：模拟打字机每个字切一次 `textContent` 并配一根高频闪烁的粗黑光标，读起来眼花；每次新词到达时把整段 `innerHTML` 重赋，导致前面的词反复闪。
 - **减少动态效果**：新词块直接设 `opacity: 1` 追加显示，不做模糊显影。
-- **检查**：`--action "click:.ai-stream-btn"`，或用 `record.mjs` 录时间线图。逐帧图里前文稳如印刷，只有尾部最新词块由浅入深柔和凝结。
+- **检查**：`--action "click:.ai-stream-btn"`，或加 `--timeline 2000` 按真实时间录时间线图。逐帧图里前文稳如印刷，只有尾部最新词块由浅入深柔和凝结。
 
 ## 思考中
 
@@ -230,7 +230,7 @@ document.querySelectorAll('.code-stage').forEach((stage) => {
 ## 引用来源浮出
 
 - **目的**：引导和来路。回答写完后，底部参考来源标签按紧凑错拍依次浮出；悬停或点角标时，摘要卡从角标处展开。
-- **手感**：来源胶囊错拍浮出用 `--ease-out` `200ms`（错开 `45ms`）；预览气泡展开用 `glide`。
+- **手感**：来源胶囊错拍浮出用 `--ease-out` `200ms`（错开 `45ms`）；预览气泡展开用 `--ease-out` `200ms`。
 - **做法**：回答正文落定后，3 个来源胶囊从 `opacity: 0; translate: 0 4px` 依次浮出，总时长控制在 `300ms` 内。点击正文里的 `[1]` 角标时，来源预览卡以 `transform-origin: bottom left` 从 `scale: 0.96; translate: 0 4px; opacity: 0` 浮出。
 - **代码**：
 
@@ -269,8 +269,8 @@ document.querySelectorAll('.cite-box').forEach((box) => {
   box.querySelector('.cite-sup').addEventListener('click', () => {
     const next = box.dataset.open !== 'true';
     box.dataset.open = next;
-    next ? enter(pop, { from: 'down', distance: 4, scale: 0.96, origin: 'top left', feel: 'glide' })
-         : exit(pop, { to: 'up', distance: 4, scale: 0.96 });
+    next ? enter(pop, { from: 'down', distance: 4, scale: 0.96, origin: 'top left', feel: 'out' })
+         : exit(pop, { to: 'up', distance: 4, scale: 0.96, feel: 'out' });
   });
 });
 ```
@@ -329,8 +329,8 @@ document.querySelectorAll('.stop-gen').forEach((box) => {
 ## 重新生成时旧回答收起
 
 - **目的**：来路。交代旧回答被折起替换、新回答从同一位置重新长出，避免整屏突然闪白。
-- **手感**：旧回答收拢用 `--ease-exit` `160ms`；新回答展开用 `glide`。
-- **做法**：点击「重新生成」时，旧回答先在 `160ms` 内向顶部微收（`opacity: 0; translate: 0 -6px; scale: 0.985`），紧接着容器高度用 `grid-template-rows` 平滑接住新回答的首段词块，版本切换指示器（如 `2 / 2`）用 `snap` 翻页。
+- **手感**：旧回答收拢用 `--ease-exit` `260ms`；新回答展开用 `glide`。
+- **做法**：点击「重新生成」时，旧回答先在 `260ms` 内向顶部微收（`opacity: 0; translate: 0 -6px; scale: 0.985`），紧接着容器高度用 `grid-template-rows` 平滑接住新回答的首段词块，版本切换指示器（如 `2 / 2`）用 `snap` 翻页。
 - **代码**：
 
 ```html

@@ -11,7 +11,7 @@
 ```js
 import {
   feel, spring, play, press, enter, exit, stagger,
-  measure, flip, morphClip, countTo, scrub, segment, ease, lerp, lerpRect, reduced,
+  measure, flip, morphClip, countTo, scrub, drag, rubber, segment, ease, lerp, lerpRect, reduced,
 } from "./motion-kit.js";
 ```
 
@@ -30,6 +30,8 @@ import {
 - [`morphClip`](#morphclip)
 - [`countTo`](#countto)
 - [`scrub`](#scrub)
+- [`drag`](#drag)
+- [`rubber`](#rubber)
 - [`segment`](#segment)
 - [`ease`](#ease)
 - [`lerp`](#lerp)
@@ -40,7 +42,7 @@ import {
 - **用途**：内置的手感预设表，数值与 `scripts/spring.mjs --tokens` 完全一致，包含四种弹簧手感与两条常用贝塞尔曲线。
 - **参数（键值）**：
   - `feel.snap`：`spring(0.28, 0.12)`，用于开关、滑块、勾选、小控件换位（约 `229ms`）。
-  - `feel.glide`：`spring(0.42, 0)`，用于面板、抽屉、气泡、展开收起（约 `497ms`，无过冲）。
+  - `feel.glide`：`spring(0.42, 0)`，用于面板、抽屉、展开收起（约 `497ms`，无过冲）。
   - `feel.flow`：`spring(0.5, 0)`，用于视图切换、大面积位移、首屏主角（约 `592ms`，无过冲）。
   - `feel.pop`：`spring(0.32, 0.32)`，只给徽章、点赞、成功标记这类小物件（约 `351ms`，过冲约 5%）。
   - `feel.out`：`{ easing: "cubic-bezier(0.23, 1, 0.32, 1)", duration: 200 }`，用于按下与短促减速。
@@ -58,6 +60,7 @@ import {
 - **参数**：
   - `response`（`number`，必填）：响应周期（秒），越小越干脆。
   - `bounce`（`number`，默认 `0`）：回弹系数，`0` 为临界阻尼无过冲。
+  - `velocity`（`number`，默认 `0`）：起步时的相对速度，单位是「每秒走完几个全程」，朝目标为正。手势松手后接弹簧时传入，动画就从手指的速度起步；[`drag`](#drag) 已经替你算好。
   - 返回 `{ easing: "linear(...)", duration: 毫秒数 }`。
 - **最小例子**：
   ```js
@@ -103,7 +106,7 @@ import {
 
 ## `press`
 
-- **用途**：给按钮或可交互卡片绑定按下反馈：指针按下（或焦点上按空格、回车）立刻在 `90ms` 内缩到 `scale`，松开或移出时用 `snap` 弹回 `1`。
+- **用途**：给按钮或可交互卡片绑定按下反馈：指针按下（或焦点上按空格、回车）立刻在 `90ms` 内缩到 `scale`，松开或移出时用 `snap` 弹回 `1`。动的是独立的 `scale` 属性，元素自己用 `transform` 写的悬停位移照常生效；弹回播完即撤掉动画，没按下时移出指针不会播弹回。
 - **参数**：
   - `el`（`Element`）：可点击元素。
   - `options.scale`（`number`，默认 `0.97`）：按下时的缩放比例（小图标按钮可取 `0.95`，大卡片可取 `0.985`）。
@@ -113,7 +116,7 @@ import {
   import { press } from "./motion-kit.js";
   const dispose = press(document.querySelector(".save-btn"), { scale: 0.97 });
   ```
-- **减少动态效果**：由底层 `play()` 剥离 `transform: scale(...)`，按下时不产生缩放位移。
+- **减少动态效果**：由底层 `play()` 剥离 `scale`，按下时不产生缩放位移。
 
 ## `enter`
 
@@ -191,7 +194,7 @@ import {
   - `first`（`Element | { x, y, w, h, radius }`）：变化前由 `measure()` 记录的快照，或另一个源元素（如列表里的缩略图）。
   - `options.feel`（`string | object`，默认 `"glide"`）：变形手感（同列表补位用 `"glide"`，跨区大图飞行可用 `"flow"`）。
   - `options.radius`（`boolean`，默认 `true`）：是否同步插值 `borderRadius`。
-  - 返回 `Promise<Animation | void>`。
+  - 返回 `Promise<Animation | void>`。播完即撤掉动画，元素回到自己的样式，之后再设 `transform`、`transform-origin` 不会被盖住。
 - **最小例子**：
   ```js
   import { flip } from "./motion-kit.js";
@@ -257,6 +260,49 @@ import {
   });
   ```
 - **减少动态效果**：不绑定滚动跟随，初始化时只调用一次 `render(still)` 停在信息最完整的关键帧。
+
+## `drag`
+
+- **用途**：让元素沿一个方向跟手拖动，用于底部面板、列表行左滑、下拉刷新、边缘返回、轮播。它把跟手最容易做错的四件事做完：
+  1. **按下即跟**：指针被捕获，手指滑出元素也不丢；元素正在回弹时按住，从当前位置接手，不跳。
+  2. **越界有阻力**：超出 `[min, max]` 走橡皮筋（见 [`rubber`](#rubber)），越拉越重。
+  3. **按速度投射落点**：松手时用最近 `100ms` 的轨迹算速度（`px/ms`），落点往前投射 `project` 毫秒，再吸附到最近一档。只拖了一小段但快速一甩，也能到下一档。
+  4. **速度交接**：吸附动画的弹簧从松手那一刻的速度起步，不从静止起步。
+- **参数**：
+  - `el`（`Element`）：被拖动的元素，位移写在它的 `translate` 上（不占用 `transform`）。
+  - `options.axis`（`"x" | "y"`，默认 `"y"`）：拖动方向。另一个方向仍交给页面滚动（自动给把手设 `touch-action`，已有设置时不覆盖）。
+  - `options.min` / `options.max`（`number`，默认 `0`）：允许的位移范围（像素）。两者相等时任何拖动都算越界，适合下拉刷新。
+  - `options.snaps`（`number[]`，可选）：松手后可停靠的位置。不传则停在投射落点（夹在范围内），适合带惯性的自由拖动。
+  - `options.feel`（`"snap" | "glide" | "flow" | "pop"`，默认 `"glide"`）：吸附用的手感。
+  - `options.handle`（`Element`，默认 `el`）：只在把手上起拖，例如面板顶部的横条、页面左边缘的起拖区。
+  - `options.project`（`number`，默认 `140`）：投射时长（毫秒）。越大越容易被甩到远处的档位。
+  - `options.onMove`（`(pos: number) => void`）：位置每次变化时调用，回弹期间逐帧调用。跟着它走的遮罩、指示器、底下那一页在这里更新。
+  - `options.onRelease`（`({ pos, velocity, projected, target }) => number | void`）：松手时调用；返回一个数字可以改写落点（例如下拉过阈值时停在刷新位）。
+  - `options.onSettle`（`(pos: number) => void`）：停稳后调用。真正的业务切换（路由返回、标记展开）放这里。
+  - 返回 `{ get(), set(value, animate = true), destroy() }`：读当前位置；不用手势直接去某一档（给按钮、键盘和无障碍用）；解除监听。
+- **最小例子**：
+  ```js
+  import { drag } from "./motion-kit.js";
+  const sheet = drag(document.querySelector(".sheet"), {
+    axis: "y", min: 0, max: 320, snaps: [0, 160, 320],
+    handle: document.querySelector(".sheet-handle"),
+    onMove: (y) => backdrop.style.opacity = String(1 - y / 320),
+    onSettle: (y) => { if (y === 320) closeSheet(); },
+  });
+  closeButton.addEventListener("click", () => sheet.set(320)); // 手势之外必须有等价的操作入口
+  ```
+- **减少动态效果**：跟手拖动保留（那是用户自己在动）；松手或调用 `set()` 后直接到位，不播回弹。
+- **检查**：`motion_check.mjs` 不会替你拖。给每一档留一个按钮或键盘入口，用 `--action "click:<按钮>"` 检查吸附动画；跟手、越界阻力、轻甩换档和回弹途中接手，用手或真机拖一次确认。
+
+## `rubber`
+
+- **用途**：越界后的橡皮筋换算：越过边界 `over` 像素时，画面上只多走 `rubber(over)` 像素，拉得越远增量越小，最多多走约 `limit` 像素。`drag()` 内部已用；自己写双指缩放、二维画布这类 `drag()` 不覆盖的手势时单独调用。
+- **参数**：`over`（`number`，越过边界的像素）、`limit`（`number`，默认 `120`）。
+- **最小例子**：
+  ```js
+  import { rubber } from "./motion-kit.js";
+  const shown = raw > max ? max + rubber(raw - max) : raw;
+  ```
 
 ## `segment`
 

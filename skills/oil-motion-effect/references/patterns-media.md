@@ -82,8 +82,8 @@ document.querySelectorAll('.media-ctrl').forEach((ctrl) => {
 ## 图片查看器
 
 - **目的**：来路和反馈。双击哪处就以哪处为焦点放大细看；往下拖拽关闭时背景遮罩随下滑距离同步退淡，松手后图片原路缩回原位缩略图槽位，不是原地淡出消失。
-- **手感**：双击焦点放大与松手缩回原位均用 `glide`；跟手下拉阶段 `transition: none`。
-- **做法**：记录双击或点击坐标 `(ox, oy)`，换算为相对于图片的焦点位移并放大到 `1.85x`（`--spring-glide`）。下滑关闭时，图片随手指位移 `translate(dx, dy)` 并按 `1 - Math.min(0.35, dy / 420)` 缩小，遮罩透明度按 `1 - dy / 260` 同步变淡；松手过阈值（`dy > 64px`）时调用 `flip(viewerImg, thumb, { feel: 'glide' })` 直接把大图缩回列表原缩略图的位置。
+- **手感**：双击焦点放大与松手缩回原位均用 `glide`；跟手下拉阶段直接写位移，不加过渡。
+- **做法**：双击时把 `transform-origin` 设到双击的那一点再放大到 `1.65x`，那一点就钉在原地。下滑关闭交给 `drag()`：图片随手指下移，同时按 `1 - Math.min(0.35, dy / 420)` 缩小，遮罩透明度按 `1 - dy / 260` 同步变淡；松手时按速度投射出去的落点超过 `64px`（拖得不远但向下一甩也算）就关闭，用 `flip()` 把大图从此刻的位置缩回列表里原缩略图的槽位，否则弹回原位。放大状态下不接下滑关闭。两个按钮是双击和下滑的等价入口。
 - **代码**：
 
 ```html
@@ -94,12 +94,12 @@ document.querySelectorAll('.media-ctrl').forEach((ctrl) => {
       <span class="iv-origin-meta">原位缩略图 · 池畔手记</span>
     </div>
     <div class="iv-overlay">
-      <div class="iv-photo"><span>双击焦点放大 · 下滑缩回原位</span></div>
+      <div class="iv-photo"><span>双击放大 · 下滑关闭</span></div>
     </div>
   </div>
   <div class="iv-actions">
-    <button class="iv-zoom-btn" type="button">双击点击处放大</button>
-    <button class="iv-dismiss-btn" type="button">下滑缩回原位</button>
+    <button class="iv-zoom-btn" type="button">放大 / 还原</button>
+    <button class="iv-dismiss-btn" type="button">关闭 / 打开</button>
   </div>
 </div>
 ```
@@ -110,9 +110,10 @@ document.querySelectorAll('.media-ctrl').forEach((ctrl) => {
 .iv-thumb-row { display: flex; align-items: center; gap: 10px; padding: 14px; }
 .iv-origin-thumb { width: 88px; height: 62px; border-radius: 8px; background: linear-gradient(135deg, #3e5a4b, #1f2a24); flex-shrink: 0; }
 .iv-origin-meta { font-size: 12.5px; color: #52525b; }
-.iv-overlay { position: absolute; inset: 0; background: rgba(24,24,27,.82); display: grid; place-items: center; transition: background-color 240ms var(--ease-out), opacity 220ms var(--ease-out); }
-.iv-photo { width: 168px; height: 112px; border-radius: 10px; background: radial-gradient(circle at 68% 36%, #c8a97e 0%, #3e5a4b 52%, #1f2a24 100%); color: #faf8f1; font-size: 12px; display: grid; place-items: center; transform-origin: 68% 36%; scale: 1; translate: 0 0; transition: scale var(--spring-glide-duration) var(--spring-glide), translate var(--spring-glide-duration) var(--spring-glide); }
-.img-viewer[data-mode="zoom"] .iv-photo { scale: 1.65; translate: -12px 6px; }
+.iv-overlay { position: absolute; inset: 0; background: rgba(24,24,27, calc(.82 * var(--dim, 1))); display: grid; place-items: center; transition: background-color 240ms var(--ease-out); }
+.iv-photo { width: 168px; height: 112px; border-radius: 10px; background: radial-gradient(circle at 68% 36%, #c8a97e 0%, #3e5a4b 52%, #1f2a24 100%); color: #faf8f1; font-size: 12px; display: grid; place-items: center; transform-origin: 68% 36%; scale: 1; cursor: grab; user-select: none; touch-action: none; transition: scale var(--spring-glide-duration) var(--spring-glide); }
+.img-viewer.is-live .iv-overlay, .img-viewer.is-live .iv-photo { transition: none; } /* 手指在屏幕上：遮罩和大小直接跟着走 */
+.img-viewer[data-mode="zoom"] .iv-photo { scale: 1.65; cursor: zoom-out; pointer-events: none; }
 .img-viewer[data-mode="closed"] .iv-overlay { background: rgba(24,24,27,0); pointer-events: none; }
 .img-viewer[data-mode="closed"] .iv-photo { position: absolute; left: 14px; top: 14px; width: 88px; height: 62px; border-radius: 8px; color: transparent; }
 .iv-actions { display: flex; gap: 8px; }
@@ -122,35 +123,57 @@ document.querySelectorAll('.media-ctrl').forEach((ctrl) => {
 ```
 
 ```js
-import { flip, measure } from "./motion-kit.js";
+import { drag, flip, measure } from "./motion-kit.js";
 
 document.querySelectorAll('.img-viewer').forEach((box) => {
   const photo = box.querySelector('.iv-photo');
-  const thumb = box.querySelector('.iv-origin-thumb');
-  const fullSnap = measure(photo);
-
-  box.querySelector('.iv-zoom-btn').addEventListener('click', () => {
-    if (box.dataset.mode === 'closed') {
-      const first = measure(photo);
-      box.dataset.mode = 'open';
-      flip(photo, first, { feel: 'glide' });
-      return;
+  const overlay = box.querySelector('.iv-overlay');
+  const DISMISS = 64;
+  let closing = false;
+  // 换状态时图片的位置和大小会变：先量下现在的样子，换完再从那里过渡过去
+  const setMode = (mode) => {
+    const first = measure(photo);
+    photo.style.translate = photo.style.scale = '';
+    box.style.removeProperty('--dim');
+    box.dataset.mode = mode;
+    flip(photo, first, { feel: 'glide' });
+  };
+  drag(photo, {
+    axis: 'y', min: 0, max: 140,
+    onMove: (dy) => {
+      const d = Math.max(0, dy);
+      photo.style.scale = String(1 - Math.min(0.35, d / 420));
+      box.style.setProperty('--dim', String(Math.max(0, 1 - d / 260)));
+    },
+    onRelease: ({ pos, projected }) => {
+      closing = projected > DISMISS;
+      return closing ? pos : 0; // 要关闭就停在原地，交给下面缩回缩略图；否则弹回
+    },
+    onSettle: () => {
+      box.classList.remove('is-live');
+      if (closing) { closing = false; setMode('closed'); }
+    },
+  });
+  photo.addEventListener('pointerdown', () => box.classList.add('is-live'));
+  overlay.addEventListener('dblclick', (e) => {
+    if (box.dataset.mode === 'closed') return;
+    if (box.dataset.mode === 'open') {
+      const r = photo.getBoundingClientRect();
+      photo.style.transformOrigin = `${e.clientX - r.left}px ${e.clientY - r.top}px`; // 双击哪里，哪里不动
     }
     box.dataset.mode = box.dataset.mode === 'zoom' ? 'open' : 'zoom';
   });
-
-  box.querySelector('.iv-dismiss-btn').addEventListener('click', () => {
-    const first = measure(photo);
-    box.dataset.mode = box.dataset.mode === 'closed' ? 'open' : 'closed';
-    flip(photo, first, { feel: 'glide' });
+  box.querySelector('.iv-zoom-btn').addEventListener('click', () => {
+    if (box.dataset.mode === 'closed') { setMode('open'); return; }
+    box.dataset.mode = box.dataset.mode === 'zoom' ? 'open' : 'zoom';
   });
-  void fullSnap;
+  box.querySelector('.iv-dismiss-btn').addEventListener('click', () => setMode(box.dataset.mode === 'closed' ? 'open' : 'closed'));
 });
 ```
 
-- **常见错法**：双击无论点哪里都死板地往画面正中央放大；关闭时黑底遮罩直到最后一毫秒才突然消失，大图在屏幕中间直接淡出，看不出缩回了哪张缩略图。
-- **减少动态效果**：放大倍率与关闭返回直接切换，不播缩放与飞行轨迹。
-- **检查**：`--action "click:.iv-zoom-btn" --action "click:.iv-dismiss-btn"`。逐帧图里双击围绕右上焦点平滑拉近，点下滑关闭时遮罩退淡且图片缩向左侧原缩略图。
+- **常见错法**：双击无论点哪里都死板地往画面正中央放大；关闭时黑底遮罩直到最后一毫秒才突然消失，大图在屏幕中间直接淡出，看不出缩回了哪张缩略图；下滑关闭只看拖了多远，向下一甩却被弹回去；只有按钮能关，手指拖不动。
+- **减少动态效果**：跟手下拉保留；放大倍率与关闭返回直接切换，不播缩放与飞行轨迹。
+- **检查**：`--action "click:.iv-zoom-btn" --action "click:.iv-zoom-btn" --action "click:.iv-dismiss-btn"`。逐帧图里图片围绕右上焦点平滑拉近再还原，点关闭时遮罩退淡且图片缩向左侧原缩略图。用手再确认：双击图片的左下角，左下角不动；往下拖时遮罩跟着变淡，轻轻一甩就关闭，拖一点慢慢松手弹回。
 
 ## 视频封面到播放
 

@@ -85,8 +85,10 @@ document.querySelectorAll('.scramble-box').forEach((box) => {
     idx = (idx + 1) % targets.length;
     const target = targets[idx];
     if (reduced()) { el.textContent = target; return; }
-    const start = performance.now(), total = 420;
+    const total = 420;
+    let start; // 起点取第一帧自己的时间戳，不和 performance.now() 混用
     const tick = (now) => {
+      start ??= now;
       const p = Math.min(1, (now - start) / total);
       const locked = Math.floor(p * target.length);
       let out = '';
@@ -103,7 +105,7 @@ document.querySelectorAll('.scramble-box').forEach((box) => {
 
 - **常见错法**：在非等宽字体上跑乱码换字，导致整行宽度每帧剧烈抖动；乱码闪了 2 秒还停不下来。
 - **减少动态效果**：直接替换为新文案，不播中间随机字符。
-- **检查**：`--action "click:.sc-btn"`，或用 `record.mjs` 录时间线图。逐帧图里字符从左向右依次锁死，外框宽度纹丝不动，约 `420ms` 彻底停稳。
+- **检查**：`--action "click:.sc-btn"`，或加 `--timeline 2000` 按真实时间录时间线图。逐帧图里字符从左向右依次锁死，外框宽度纹丝不动，约 `420ms` 彻底停稳。
 
 ## 无缝跑马灯
 
@@ -165,12 +167,12 @@ document.querySelectorAll('.marquee-box').forEach((box) => {
 
 - **常见错法**：悬停时直接改 `animation-duration` 导致轨道瞬间跳回起点；或者 `animation-play-state: paused` 硬生生急刹；首尾没按 `halfWidth` 对齐，每滚完一轮闪跳一下。
 - **减少动态效果**：停止自动滚动，允许横向静态浏览。
-- **检查**：`--action "click:.mq-slow-btn"`，并用 `record.mjs` 录时间线图。时间线图里胶囊流连续左移，无跳回起点，减速后每帧步长明显收短且依然顺滑。
+- **检查**：`--action "click:.mq-slow-btn"`，并加 `--timeline 2000` 按真实时间录时间线图。时间线图里胶囊流连续左移，无跳回起点，减速后每帧步长明显收短且依然顺滑。
 
 ## 数字计数
 
 - **目的**：反馈和来路。金额、指标或点赞数更新时，体现数值的增减方向与幅度。
-- **手感**：小步长（+1 / -1）用单列上下翻滚 `snap`；大跨度数值变更用 `480ms cubic-bezier(0.22, 1, 0.36, 1)` 插值。
+- **手感**：小步长（+1 / -1）用单列上下翻滚 `snap`；大跨度数值变更用 `480ms` 三次减速（`1 - (1 - t)^3`）插值。
 - **做法**：全程锁定 `font-variant-numeric: tabular-nums` 防止千分位与小数点左右抖动；不从 `0` 开始漫长地往上跑，而是从旧值（或目标值的 `82%`）起跳，在 `480ms` 内干净收尾。**什么时候不该用**：页码、版本号、日期年份、手机号、订单号这类非度量标识绝不做数字递增动画；高频每秒刷新多次的表格只在变动的单元格闪一下底色，不做连续滚字。
 - **代码**：
 
@@ -202,9 +204,11 @@ document.querySelectorAll('.count-card').forEach((card) => {
       numEl.textContent = to.toLocaleString('en-US');
       return;
     }
-    const t0 = performance.now(), dur = 480;
+    const dur = 480;
+    let t0; // 起点取第一帧自己的时间戳，不和 performance.now() 混用
     const out = (t) => 1 - Math.pow(1 - t, 3);
     const frame = (now) => {
+      t0 ??= now;
       const p = Math.min(1, (now - t0) / dur);
       const val = Math.round(lerp(from, to, out(p)));
       numEl.textContent = val.toLocaleString('en-US');
@@ -217,7 +221,7 @@ document.querySelectorAll('.count-card').forEach((card) => {
 
 - **常见错法**：没加 `tabular-nums`，数字滚动时后面的单位跟着左右抽搐；每次打开页面都把所有卡片从 `0` 花 2 秒滚到 `99,800`。
 - **减少动态效果**：直接显示更新后的最终数值。
-- **检查**：`--action "click:.cc-btn"`，或用 `record.mjs` 录时间线图。数字在 `480ms` 内先快后慢递增到位，各位字宽对齐不晃动。
+- **检查**：`--action "click:.cc-btn"`，或加 `--timeline 2000` 按真实时间录时间线图。数字在 `480ms` 内先快后慢递增到位，各位字宽对齐不晃动。
 
 ## 渐变流光扫过一次
 
