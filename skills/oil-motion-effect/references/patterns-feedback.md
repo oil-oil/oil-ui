@@ -270,8 +270,8 @@ document.querySelectorAll('.field-err').forEach((box) => {
 ## 拖拽拾起
 
 - **目的**：反馈。把被拖项从平面抬高一层，和底下静止的列表拉开层次。
-- **手感**：拾起与放下都用 `snap`。
-- **做法**：按住或开始拖拽时，卡片放大到 `1.02`、上浮 `-2px`、阴影加深；拖拽过程中位移直接跟手（`transition: none`），绝不给跟手坐标加缓动延迟；松手落位时用 `--spring-snap` 缩回 `1` 并收起阴影。
+- **手感**：拾起与放下都用 `snap`；跟手时直接写位移。
+- **做法**：按下那一刻卡片放大到 `1.02`、阴影加深，表示已经拿在手里；拖拽过程中位移直接跟手，不给跟手坐标加任何缓动；松手后用 `snap` 落位，落稳了再缩回 `1` 并收起阴影。位移交给 `drag()`（写在 `translate` 上），抬起只动 `scale` 和阴影，两者互不干扰。键盘用空格拾起、再按一次放下。
 - **代码**：
 
 ```html
@@ -281,29 +281,33 @@ document.querySelectorAll('.field-err').forEach((box) => {
 ```
 
 ```css
-.drag-card { display: flex; align-items: center; justify-content: space-between; width: 240px; padding: 12px 14px; border: 1px solid #e4e4e7; border-radius: 10px; background: #fff; font: inherit; cursor: grab; scale: 1; translate: 0 0; box-shadow: 0 1px 2px rgba(0,0,0,.06); transition: scale var(--spring-snap-duration) var(--spring-snap), translate var(--spring-snap-duration) var(--spring-snap), box-shadow 180ms var(--ease-out), border-color 180ms var(--ease-out); }
-.drag-card:active, .drag-card[data-lifted="true"] { cursor: grabbing; scale: 1.02; translate: 0 -2px; border-color: #a1a1aa; box-shadow: 0 10px 24px rgba(0,0,0,.14); }
-@media (prefers-reduced-motion: reduce) { .drag-card, .drag-card:active, .drag-card[data-lifted="true"] { scale: 1; translate: 0 0; } }
+.drag-card { display: flex; align-items: center; justify-content: space-between; width: 240px; padding: 12px 14px; border: 1px solid #e4e4e7; border-radius: 10px; background: #fff; font: inherit; cursor: grab; scale: 1; user-select: none; box-shadow: 0 1px 2px rgba(0,0,0,.06); transition: scale var(--spring-snap-duration) var(--spring-snap), box-shadow 180ms var(--ease-out), border-color 180ms var(--ease-out); }
+.drag-card[data-lifted="true"] { cursor: grabbing; scale: 1.02; border-color: #a1a1aa; box-shadow: 0 10px 24px rgba(0,0,0,.14); }
+@media (prefers-reduced-motion: reduce) { .drag-card, .drag-card[data-lifted="true"] { scale: 1; } }
 ```
 
 ```js
+import { drag } from "./motion-kit.js";
+
 document.querySelectorAll('.drag-card').forEach((card) => {
-  card.addEventListener('click', () => {
-    card.dataset.lifted = card.dataset.lifted !== 'true';
-  });
+  const lift = (on) => { card.dataset.lifted = on; };
+  // 示例里只有一张卡，松手落回原位；真实列表里把 snaps 换成各个槽位的位置
+  drag(card, { axis: 'y', min: -48, max: 48, snaps: [0], feel: 'snap', onSettle: () => lift(false) });
+  card.addEventListener('pointerdown', () => lift(true));
+  card.addEventListener('click', (e) => { if (e.detail === 0) lift(card.dataset.lifted !== 'true'); }); // 键盘空格、回车
 });
 ```
 
-- **常见错法**：拾起时放大到 `1.1` 倍再歪斜 8 度；给跟手的 `translate` 也挂上 `300ms` 过渡导致卡片像栓了皮筋一样拖在鼠标后面。
-- **减少动态效果**：不做放大和上浮，只加深边框与阴影标明已被拾起。
-- **检查**：`--action "click:.drag-card"`。逐帧图里卡片轻微抬起并投下清晰阴影，再点一次干脆落回平面。
+- **常见错法**：拾起时放大到 `1.1` 倍再歪斜 8 度；给跟手的 `translate` 也挂上 `300ms` 过渡导致卡片像栓了皮筋一样拖在鼠标后面；只有点击切换的抬起样式，卡片其实拖不动。
+- **减少动态效果**：不做放大，只加深边框与阴影标明已被拾起；跟手拖动保留，松手直接落位。
+- **检查**：`--action "click:.drag-card"`。逐帧图里按下时卡片轻微抬起并投下清晰阴影，松开后干脆落回平面。用手再拖一次确认卡片贴着指针走、没有拖尾。
 - **参考**：[Material 3 Dragged state](https://m3.material.io/Foundations/interaction/states/state-layers) 对拾起高度与阴影层级的约定。
 
 ## 长按进度
 
 - **目的**：反馈和引导。用走满一圈的进度挡住误触，同时告诉用户还要按多久。
 - **手感**：按下填充用 `450ms --ease-out`；中途松手回退用 `140ms --ease-exit`；完成确认用 `snap`。
-- **做法**：用底部填充层或 SVG 环从左到右推进（`scaleX` 从 `0` 到 `1`，`transform-origin: left`），按钮整体微缩到 `0.98`。中途松手时进度条用 `140ms` 快速退回 `0`，让用户清楚知道操作已取消；走满后文案立刻切成「已删除」。
+- **做法**：用底部填充层或 SVG 环从左到右推进（`scale` 横向从 `0` 到 `1`，`transform-origin: left`），按钮整体微缩到 `0.98`。按下开始计时，按满 `450ms` 才算数；中途松手、指针移出按钮或失去焦点都立即取消，进度条用 `140ms` 快速退回 `0`，让用户清楚知道操作已取消。走满后文案立刻切成「已重置」。键盘按住空格或回车同样计时。完成与否由计时器决定，不靠进度条的过渡结束事件：开了「减少动态效果」时进度条没有过渡，事件不会来。
 - **代码**：
 
 ```html
@@ -314,23 +318,39 @@ document.querySelectorAll('.drag-card').forEach((card) => {
 ```
 
 ```css
-.hold-btn { position: relative; overflow: hidden; padding: 10px 18px; border: 1px solid #fecaca; border-radius: 10px; background: #fff1f2; color: #be123c; font: inherit; cursor: pointer; scale: 1; transition: scale 120ms var(--ease-out), background-color 160ms var(--ease-out), color 160ms var(--ease-out); }
+.hold-btn { position: relative; overflow: hidden; padding: 10px 18px; border: 1px solid #fecaca; border-radius: 10px; background: #fff1f2; color: #be123c; font: inherit; cursor: pointer; scale: 1; user-select: none; -webkit-touch-callout: none; transition: scale 120ms var(--ease-out), background-color 160ms var(--ease-out), color 160ms var(--ease-out); }
 .hold-fill { position: absolute; inset: 0; background: #fda4af; opacity: 0.45; transform-origin: left center; scale: 0 1; transition: scale 140ms var(--ease-exit), opacity 140ms var(--ease-exit); }
 .hold-text { position: relative; z-index: 1; }
-.hold-btn:active, .hold-btn[data-holding="true"] { scale: 0.98; }
-.hold-btn:active .hold-fill, .hold-btn[data-holding="true"] .hold-fill { scale: 1 1; transition: scale 450ms var(--ease-out); }
+.hold-btn[data-holding="true"] { scale: 0.98; }
+.hold-btn[data-holding="true"] .hold-fill { scale: 1 1; transition: scale 450ms var(--ease-out); }
 .hold-btn[data-done="true"] { background: #be123c; border-color: #be123c; color: #fff; scale: 1; }
 .hold-btn[data-done="true"] .hold-fill { opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .hold-btn, .hold-btn:active { scale: 1; } .hold-fill { scale: 1 1; opacity: 0; transition: opacity 150ms var(--ease-out); } .hold-btn:active .hold-fill, .hold-btn[data-holding="true"] .hold-fill { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .hold-btn, .hold-btn[data-holding="true"] { scale: 1; } .hold-fill { scale: 1 1; opacity: 0; transition: opacity 150ms var(--ease-out); } .hold-btn[data-holding="true"] .hold-fill { opacity: 0.45; } }
 ```
 
 ```js
 document.querySelectorAll('.hold-btn').forEach((btn) => {
-  const fill = btn.querySelector('.hold-fill');
-  btn.addEventListener('click', () => { btn.dataset.holding = 'true'; fill.addEventListener('transitionend', () => { btn.dataset.holding = 'false'; btn.dataset.done = 'true'; btn.querySelector('.hold-text').textContent = '已重置'; }, { once: true }); });
+  const text = btn.querySelector('.hold-text');
+  const HOLD = 450;
+  let timer = 0;
+  const start = () => {
+    if (btn.dataset.done === 'true' || btn.dataset.holding === 'true') return;
+    btn.dataset.holding = 'true';
+    timer = setTimeout(() => {
+      btn.dataset.holding = 'false';
+      btn.dataset.done = 'true';
+      text.textContent = '已重置';
+      navigator.vibrate?.(10);
+    }, HOLD);
+  };
+  const cancel = () => { clearTimeout(timer); btn.dataset.holding = 'false'; };
+  btn.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' || e.button === 0) start(); });
+  ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach((type) => btn.addEventListener(type, cancel));
+  btn.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) start(); });
+  btn.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') cancel(); });
 });
 ```
 
-- **常见错法**：按住期间没有任何视觉推进，满时间突然弹窗；中途松手进度条还慢吞吞用 `500ms` 往回退；用 `width` 逐帧重排。
+- **常见错法**：按住期间没有任何视觉推进，满时间突然弹窗；中途松手进度条还慢吞吞用 `500ms` 往回退；用 `width` 逐帧重排；轻点一下进度就自己走满并执行，根本没挡住误触。
 - **减少动态效果**：不做横向推进，按住时底色加深，满时直接切换完成态。
-- **检查**：`--action "click:.hold-btn"`。逐帧图里进度底色从左向右匀速铺满，到头后切换成深红完成态。
+- **检查**：`--action "click:.hold-btn"`（检查器的点击会按住一小会儿，够走满）。逐帧图里进度底色从左向右铺开，随后切换成深红完成态。用手再确认：轻点一下不会执行；按到一半松手，进度条快速退回。

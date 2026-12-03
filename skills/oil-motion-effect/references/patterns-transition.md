@@ -90,7 +90,7 @@ document.querySelectorAll('.modal-open').forEach((btn) => {
 
 - **目的**：来路。明确抽屉贴着哪条屏幕边缘进出，保持空间方向感。
 - **手感**：滑入用 `glide`；滑出用 `200ms --ease-exit`。
-- **做法**：从哪边出就往哪边回：底部面板从 `translate: 0 100%` 滑到 `0 0`，右侧抽屉从 `100% 0` 滑到 `0 0`。用 `glide`（无过冲阻尼弹簧，前 `250ms` 走完绝大部分行程），不露底边缝隙；收起时用加速曲线快速退场。
+- **做法**：本卡是点按钮开合的面板。需要用手拖、多档停靠时改用 [拖拽吸附的底部面板](patterns-gesture.md#拖拽吸附的底部面板)，同一个面板只用其中一种写法：`drag()` 把位移写在内联样式上，会压住本卡靠 `data-open` 切换的 CSS。从哪边出就往哪边回：底部面板从 `translate: 0 100%` 滑到 `0 0`，右侧抽屉从 `100% 0` 滑到 `0 0`。用 `glide`（无过冲阻尼弹簧，前 `250ms` 走完绝大部分行程），不露底边缝隙；收起时用加速曲线快速退场。
 - **代码**：
 
 ```html
@@ -128,7 +128,7 @@ document.querySelectorAll('.sheet-open').forEach((btn) => {
 ## Toast
 
 - **目的**：反馈和引导。在不打断当前操作的前提下交代后台结果。
-- **手感**：滑入用 `glide`；滑出用 `150ms --ease-exit`。
+- **手感**：滑入用 `glide`；滑出用 `260ms --ease-exit`。
 - **做法**：从停靠边往内滑入 `12px`、从 `scale: 0.96; opacity: 0` 到 `1`。新消息进来时，旧消息用 `translate` 往上或往下让出位置。自动消失或点关闭时向屏幕边缘退回 `8px` 并淡出。
 - **代码**：
 
@@ -166,7 +166,7 @@ document.querySelectorAll('.toast-trigger').forEach((btn) => {
 ## 列表增删与重排
 
 - **目的**：来路。分清哪一项走了、哪一项来了、哪些项只是顺移补位。
-- **手感**：被删项退场用 `160ms --ease-exit`；其余项补位与新增项进场用 `glide`。
+- **手感**：被删项退场用 `260ms --ease-exit`；其余项补位与新增项进场用 `glide`。
 - **做法**：离开、加入、留下三者分开：被删项朝操作方向偏 `12px`、缩到 `0.96` 并淡出；留下的项用 FLIP（记录旧坐标 `top`，算出差值赋给 `translate`，下一帧过渡回 `0`）滑向新位置；新增项从 `0.96` 淡入。
 - **代码**：
 
@@ -198,7 +198,7 @@ document.querySelectorAll('.todo-box').forEach((box) => {
     const row = e.target.closest('.todo-del')?.closest('.todo-row');
     if (!row || list.children.length <= 1) return;
     const rest = [...list.children].filter((el) => el !== row);
-    await exit(row, { to: 'left', distance: 12, scale: 0.96 });
+    await exit(row, { to: 'right', distance: 12, scale: 0.96 });
     const firsts = new Map(rest.map((el) => [el, measure(el)]));
     row.remove();
     rest.forEach((el) => flip(el, firsts.get(el), { feel: 'glide' }));

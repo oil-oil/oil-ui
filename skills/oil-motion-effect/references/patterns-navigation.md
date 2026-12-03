@@ -61,7 +61,7 @@ document.querySelectorAll('.tabbar').forEach((bar) => {
 
 - **目的**：来路。侧栏收成窄轨时，主内容区同步顺滑接管空间，菜单文字先淡出再收窄，不挤成竖排乱码。
 - **手感**：展开用 `glide`；收起用 `--ease-out` `220ms`；折叠箭头用 `snap`。
-- **做法**：外层容器用 `grid-template-columns: 168px 1fr` 与 `52px 1fr` 切换（或移动端抽屉用 `translate`），菜单文字设 `white-space: nowrap`。收起时文字在 `120ms` 内先淡出，展开时晚 `60ms` 淡入，图标始终钉在左侧同一轴线上不晃动。
+- **做法**：外层容器用 `grid-template-columns: 156px 1fr` 与 `48px 1fr` 切换（或移动端抽屉用 `translate`），菜单文字设 `white-space: nowrap`。收起时文字在 `100ms` 内先淡出，展开时晚 `50ms` 淡入，图标始终钉在左侧同一轴线上不晃动。
 - **代码**：
 
 ```html
@@ -215,8 +215,8 @@ document.querySelectorAll('.sel-box').forEach((box) => {
 ## 提示气泡
 
 - **目的**：引导。首次悬停延迟出现，避免鼠标掠过一排图标时沿路闪出一串气泡；一旦已经进入提示态，移到相邻按钮时立即切过去并滑移位置，不重复等延迟。
-- **手感**：首次出现用 `--ease-out` `150ms`；相邻按钮之间横移用 `snap`；离开冷却 `300ms` 后收起用 `--ease-exit` `110ms`。
-- **做法**：同一组工具栏共用一个 `.tip-floating` 和一个冷却状态 `warm`。首次移入等 `380ms`（演示按钮点击时立即触发并切换到相邻项）才打开；`warm` 期间切到隔壁按钮时延时为 `0ms`，气泡直接用 `translate: var(--tx) 0` 滑到新按钮上方。
+- **手感**：首次出现用 `--ease-out` `150ms`；相邻按钮之间横移用 `snap`；离开时立即用 `--ease-exit` `110ms` 收起，`350ms` 内回来不再等延迟。
+- **做法**：同一组工具栏共用一个 `.tip-floating` 和一个冷却状态 `warm`。首次移入等 `260ms`（演示按钮点击时立即触发并切换到相邻项）才打开；`warm` 期间切到隔壁按钮时延时为 `0ms`，气泡直接用 `translate: var(--tx) 0` 滑到新按钮上方。
 - **代码**：
 
 ```html
@@ -463,7 +463,7 @@ document.querySelectorAll('.island-wrap').forEach((wrap) => {
 .dock-bar { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid #e4e4e7; border-radius: 16px; background: #faf8f1; }
 .dock-item { width: 38px; height: 38px; border: 1px solid #d4d4d8; border-radius: 10px; background: #fff; color: #18181b; font-size: 16px; display: grid; place-items: center; cursor: pointer; transform-origin: center bottom; translate: 0 var(--dy, 0px); scale: var(--sc, 1); transition: translate var(--spring-snap-duration) var(--spring-snap), scale var(--spring-snap-duration) var(--spring-snap), background-color 150ms var(--ease-out); }
 .dock-item:hover { background: #18181b; color: #fff; --sc: 1.22; --dy: -4px; }
-.dock-item:active { --sc: 0.94; --dy: 0px; transition: scale 90ms var(--ease-out); }
+.dock-item:active { scale: 0.94; translate: 0 0; transition: scale 90ms var(--ease-out); }
 @media (hover: none), (prefers-reduced-motion: reduce) { .dock-item, .dock-item:hover { translate: 0 0 !important; scale: 1 !important; transition: none; } }
 ```
 

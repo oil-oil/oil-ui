@@ -1,7 +1,7 @@
-// motion-kit：界面动效里最常重复的五件事，零依赖、框架无关，基于浏览器原生 Web Animations。
+// motion-kit：界面动效里最常重复的六件事，零依赖、框架无关，基于浏览器原生 Web Animations。
 // 复制到项目里直接 import；React、Vue、Svelte 里在挂载后的回调中调用即可。
 //
-//   import { feel, press, enter, exit, stagger, flip, morphClip, countTo, scrub } from "./motion-kit.js";
+//   import { feel, press, enter, exit, stagger, flip, morphClip, countTo, scrub, drag } from "./motion-kit.js";
 //
 // 所有函数都遵守三条：开了「减少动态效果」时只保留透明度、不做位移和缩放；
 // 新动画打断旧动画时从当前样子接着走，不跳回起点；返回的 Promise 在动画结束（或被打断）时完成。
@@ -10,14 +10,17 @@
 
 const SETTLE = 0.005;
 
-/** 由 response（秒）和 bounce（0–0.9）算出 CSS linear() 曲线和时长，算法与 scripts/spring.mjs 一致。 */
-export function spring(response, bounce = 0) {
+/**
+ * 由 response（秒）和 bounce（0–0.9）算出 CSS linear() 曲线和时长，算法与 scripts/spring.mjs 一致。
+ * velocity 是起步时的相对速度（每秒走完几个全程，朝目标为正）：松手时把手指的速度交给动画，不从静止起步。
+ */
+export function spring(response, bounce = 0, velocity = 0) {
   const omega = (2 * Math.PI) / response;
   const zeta = 1 - bounce;
   const x = (t) => {
-    if (zeta >= 1) return 1 - Math.exp(-omega * t) * (1 + omega * t);
+    if (zeta >= 1) return 1 - Math.exp(-omega * t) * (1 + (omega - velocity) * t);
     const wd = omega * Math.sqrt(1 - zeta * zeta);
-    return 1 - Math.exp(-zeta * omega * t) * (Math.cos(wd * t) + ((zeta * omega) / wd) * Math.sin(wd * t));
+    return 1 - Math.exp(-zeta * omega * t) * (Math.cos(wd * t) + ((zeta * omega - velocity) / wd) * Math.sin(wd * t));
   };
   let duration = 0;
   for (let t = 4; t >= 0; t -= 0.001) if (Math.abs(1 - x(t)) > SETTLE) { duration = t + 0.001; break; }
@@ -27,12 +30,15 @@ export function spring(response, bounce = 0) {
   return { easing: `linear(${pts.join(", ")})`, duration: Math.round(duration * 1000) };
 }
 
-/** 四种手感，和 spring.mjs --tokens 的预设相同；另有三条普通曲线。 */
+// 四种手感的 response 与 bounce；drag() 松手时按同一根弹簧带上初速度重算曲线
+const SPRINGS = { snap: [0.28, 0.12], glide: [0.42, 0], flow: [0.5, 0], pop: [0.32, 0.32] };
+
+/** 四种手感，和 spring.mjs --tokens 的预设相同；另有两条普通曲线。 */
 export const feel = {
-  snap: spring(0.28, 0.12),
-  glide: spring(0.42, 0),
-  flow: spring(0.5, 0),
-  pop: spring(0.32, 0.32),
+  snap: spring(...SPRINGS.snap),
+  glide: spring(...SPRINGS.glide),
+  flow: spring(...SPRINGS.flow),
+  pop: spring(...SPRINGS.pop),
   out: { easing: "cubic-bezier(0.23, 1, 0.32, 1)", duration: 200 },
   exit: { easing: "cubic-bezier(0.55, 0, 1, 0.45)", duration: 140 },
 };
@@ -69,20 +75,27 @@ export function play(el, frames, { feel: f = "glide", duration, delay = 0, fill 
 
 // ---------- 1. 按下反馈 ----------
 
-/** 按下立刻缩到 scale，松开用 snap 弹回。键盘空格与回车同样生效。返回解除函数。 */
+/**
+ * 按下立刻缩到 scale，松开用 snap 弹回。键盘空格与回车同样生效。返回解除函数。
+ * 动的是独立的 scale 属性，不占用 transform：元素自己的悬停位移、旋转照常生效；
+ * 弹回播完就撤掉动画，把样式还给 CSS。没按下时移出指针不会播弹回。
+ */
 export function press(el, { scale = 0.97 } = {}) {
-  const down = () => play(el, [{ transform: "scale(1)" }, { transform: `scale(${scale})` }], { feel: "out", duration: 90 });
-  const up = () => play(el, [{ transform: `scale(${scale})` }, { transform: "scale(1)" }], { feel: "snap" });
-  const key = (e) => { if (e.key === " " || e.key === "Enter") (e.type === "keydown" ? down : up)(); };
-  el.addEventListener("pointerdown", down);
-  el.addEventListener("pointerup", up);
-  el.addEventListener("pointerleave", up);
-  el.addEventListener("keydown", key);
-  el.addEventListener("keyup", key);
-  return () => {
-    el.removeEventListener("pointerdown", down); el.removeEventListener("pointerup", up);
-    el.removeEventListener("pointerleave", up); el.removeEventListener("keydown", key); el.removeEventListener("keyup", key);
+  let held = false;
+  const down = () => {
+    if (held) return;
+    held = true;
+    play(el, [{ scale: "1" }, { scale: String(scale) }], { feel: "out", duration: 90 });
   };
+  const up = () => {
+    if (!held) return;
+    held = false;
+    play(el, [{ scale: String(scale) }, { scale: "1" }], { feel: "snap" }).then((anim) => { if (anim.playState === "finished") anim.cancel(); });
+  };
+  const key = (e) => { if (e.key !== " " && e.key !== "Enter") return; if (e.type === "keyup") up(); else if (!e.repeat) down(); };
+  const events = [["pointerdown", down], ["pointerup", up], ["pointerleave", up], ["pointercancel", up], ["blur", up], ["keydown", key], ["keyup", key]];
+  events.forEach(([type, fn]) => el.addEventListener(type, fn));
+  return () => events.forEach(([type, fn]) => el.removeEventListener(type, fn));
 }
 
 // ---------- 2. 进场与离场 ----------
@@ -140,8 +153,10 @@ export function flip(el, first, { feel: f = "glide", radius = true } = {}) {
     { transformOrigin: "0 0", transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, ...(radius ? { borderRadius: a.radius } : {}) },
     { transformOrigin: "0 0", transform: "none", ...(radius ? { borderRadius: b.radius } : {}) },
   ];
-  if (reduced()) return play(el, [{ opacity: 0 }, { opacity: 1 }], { feel: "out" });
-  return play(el, frames, { feel: f });
+  // 终点就是元素自己的样子：播完撤掉动画，不让它留在元素上盖住之后设的 transform、transform-origin
+  const release = (anim) => { if (anim.playState === "finished") anim.cancel(); return anim; };
+  if (reduced()) return play(el, [{ opacity: 0 }, { opacity: 1 }], { feel: "out" }).then(release);
+  return play(el, frames, { feel: f }).then(release);
 }
 
 // ---------- 连续形变：用裁切把一块区域变成另一个形状 ----------
@@ -165,8 +180,10 @@ export function morphClip(el, from, { feel: f = "glide", radius = 12, fromRadius
 export function countTo(el, from, to, { duration = 480, format = (v) => Math.round(v).toLocaleString() } = {}) {
   if (reduced()) { el.textContent = format(to); return Promise.resolve(); }
   return new Promise((done) => {
-    const t0 = performance.now();
+    // 起点取第一帧自己的时间戳，不和 performance.now() 混用：两个时钟不保证同步（调试工具放慢动画时会脱节）
+    let t0;
     const tick = (now) => {
+      t0 ??= now;
       const k = Math.min(1, (now - t0) / duration);
       el.textContent = format(from + (to - from) * (1 - Math.pow(1 - k, 3)));
       k < 1 ? requestAnimationFrame(tick) : done();
@@ -204,3 +221,79 @@ export const segment = (p, a, b) => Math.min(1, Math.max(0, (p - a) / (b - a)));
 export const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const lerpRect = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), w: lerp(a.w, b.w, t), h: lerp(a.h, b.h, t) });
+
+// ---------- 6. 跟手拖拽 ----------
+
+/** 越界后的橡皮筋：拉得越远阻力越大，最多多走约 limit 像素 */
+export const rubber = (over, limit = 120) => (over * limit * 0.55) / (limit + 0.55 * Math.abs(over));
+
+/**
+ * 让 el 沿一个方向跟手拖动：按下即跟（不等动画播完，正在回弹时按住就从当前位置接手），
+ * 超出 [min, max] 带橡皮筋阻力，松手时用最近 100ms 的轨迹算出速度，把落点往前投射 project 毫秒，
+ * 吸附到 snaps 里离投射落点最近的一档（不给 snaps 就停在投射落点，夹在范围内），并把松手速度交给弹簧。
+ * 位移写在 el 的 translate 上。返回 { get, set(value, animate), destroy }。
+ */
+export function drag(el, { axis = "y", min = 0, max = 0, snaps = null, feel: f = "glide", handle = el, project = 140, onMove, onRelease, onSettle } = {}) {
+  const key = axis === "x" ? "clientX" : "clientY";
+  const css = (v) => (axis === "x" ? `${v}px 0px` : `0px ${v}px`);
+  const read = () => { const t = getComputedStyle(el).translate; if (!t || t === "none") return 0; const parts = t.split(" "); return parseFloat(parts[axis === "x" ? 0 : 1] ?? "0") || 0; };
+  const write = (v) => { el.style.translate = css(v); };
+  const stop = () => el.getAnimations().filter((a) => a.id === "motion-kit-drag").forEach((a) => a.cancel());
+  const nearest = (v) => snaps.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+  let pos = read(), pointer = null, grabAt = 0, grabPos = 0, moved = false, samples = [];
+  // 样式表或内联已经设过 touch-action 就不动；没设过（auto）才把另一个方向留给页面滚动
+  if (getComputedStyle(handle).touchAction === "auto") handle.style.touchAction = axis === "x" ? "pan-y" : "pan-x";
+
+  const settle = (to, velocity = 0, animate = true) => {
+    const from = read();
+    stop();
+    pos = to;
+    write(to);
+    const distance = to - from;
+    if (!animate || reduced() || Math.abs(distance) < 0.5) { onMove?.(to); onSettle?.(to); return Promise.resolve(); }
+    const [response, bounce] = SPRINGS[typeof f === "string" && SPRINGS[f] ? f : "glide"];
+    const k = spring(response, bounce, Math.max(-20, Math.min(40, (velocity * 1000) / distance)));
+    const anim = el.animate([{ translate: css(from) }, { translate: css(to) }], { duration: k.duration, easing: k.easing });
+    anim.id = "motion-kit-drag";
+    // 回弹期间逐帧把当前位置报给 onMove，跟着它走的东西（遮罩、指示器、底下那一页）才不会和面板脱节
+    const follow = () => { if (anim.playState !== "running") return; onMove(read()); requestAnimationFrame(follow); };
+    if (onMove) requestAnimationFrame(follow);
+    return anim.finished.then(() => { onMove?.(to); onSettle?.(to); }, () => {});
+  };
+
+  const down = (e) => {
+    if (pointer !== null || (e.pointerType === "mouse" && e.button !== 0)) return;
+    pointer = e.pointerId;
+    try { handle.setPointerCapture(pointer); } catch { /* 指针已经抬起，或环境不支持捕获 */ }
+    pos = read(); stop(); write(pos); // 回弹途中按住：从当前画面接手，不跳
+    grabAt = e[key]; grabPos = pos; moved = false;
+    samples = [{ t: e.timeStamp, v: e[key] }];
+  };
+  const move = (e) => {
+    if (e.pointerId !== pointer) return;
+    const raw = grabPos + e[key] - grabAt;
+    if (Math.abs(e[key] - grabAt) > 4) moved = true;
+    pos = raw < min ? min - rubber(min - raw) : raw > max ? max + rubber(raw - max) : raw;
+    write(pos);
+    samples.push({ t: e.timeStamp, v: e[key] });
+    while (samples.length > 2 && e.timeStamp - samples[0].t > 100) samples.shift();
+    onMove?.(pos);
+  };
+  const up = (e) => {
+    if (e.pointerId !== pointer) return;
+    try { handle.releasePointerCapture(pointer); } catch { /* 同上 */ }
+    pointer = null;
+    const first = samples[0], last = samples[samples.length - 1];
+    // 手指停住超过 80ms 再松开，算没有速度
+    const velocity = last.t - first.t > 0 && e.timeStamp - last.t < 80 ? (last.v - first.v) / (last.t - first.t) : 0;
+    const projected = pos + velocity * project;
+    let target = snaps?.length ? nearest(projected) : Math.min(max, Math.max(min, projected));
+    const chosen = onRelease?.({ pos, velocity, projected, target });
+    if (typeof chosen === "number") target = chosen;
+    if (moved) { const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); }; handle.addEventListener("click", eat, { capture: true, once: true }); setTimeout(() => handle.removeEventListener("click", eat, { capture: true }), 0); }
+    settle(target, velocity);
+  };
+  const events = [["pointerdown", down], ["pointermove", move], ["pointerup", up], ["pointercancel", up]];
+  events.forEach(([type, fn]) => handle.addEventListener(type, fn));
+  return { get: () => pos, set: (value, animate = true) => settle(value, 0, animate), destroy: () => { stop(); events.forEach(([type, fn]) => handle.removeEventListener(type, fn)); } };
+}

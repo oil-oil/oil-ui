@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 
 export const PRESETS = {
   snap: { response: 0.28, bounce: 0.12, use: "开关、选中滑块、勾选、小控件换位" },
-  glide: { response: 0.42, bounce: 0, use: "面板、抽屉、气泡、展开收起" },
+  glide: { response: 0.42, bounce: 0, use: "面板、抽屉、展开收起" },
   flow: { response: 0.5, bounce: 0, use: "视图切换、大面积位移、首屏主角" },
   pop: { response: 0.32, bounce: 0.32, use: "只给小物件：徽章、点赞、成功标记" },
 };
@@ -125,8 +125,9 @@ export function formatSpring(s, format = "css", name = "custom") {
       };
       break;
     case "motion":
-      code = `{ type: "spring", visualDuration: ${s.response}, bounce: ${s.bounce} }`;
-      extra = { type: "spring", visualDuration: s.response, bounce: s.bounce };
+      // 直接给刚度和阻尼：Motion 的 visualDuration 会再乘 1.2 换算，同名手感会比 CSS、Reanimated、Compose 慢一截
+      code = `{ type: "spring", stiffness: ${s.stiffness}, damping: ${s.damping}, mass: 1 }`;
+      extra = { type: "spring", stiffness: s.stiffness, damping: s.damping, mass: 1 };
       break;
     case "react-spring":
       code = `{ tension: ${s.stiffness}, friction: ${s.damping}, mass: 1 }`;
@@ -227,12 +228,12 @@ function formatTokens(format = "css") {
   }
 
   if (format === "motion") {
-    const lines = ["export const springs = {"];
+    const lines = ["// 刚度和阻尼与 CSS、Reanimated、Compose 的同名手感是同一根弹簧；不用 visualDuration，它的换算和这里的 response 不是一回事", "export const springs = {"];
     for (const [name, s] of entries) {
       lines.push(`  /** ${s.use} */`);
-      lines.push(`  ${name}: { type: "spring", visualDuration: ${s.response}, bounce: ${s.bounce} },`);
+      lines.push(`  ${name}: { type: "spring", stiffness: ${s.stiffness}, damping: ${s.damping}, mass: 1 },`);
     }
-    lines.push("};");
+    lines.push("};", "", "/** 不用弹簧的场合：按下与短促减速、来回对称、加速离场 */", "export const easings = {", "  out: [0.23, 1, 0.32, 1],", "  inOut: [0.77, 0, 0.175, 1],", "  exit: [0.55, 0, 1, 0.45],", "};");
     return lines.join("\n");
   }
 

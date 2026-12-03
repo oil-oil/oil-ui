@@ -60,11 +60,11 @@
 
 ## React（Motion）
 
-1. **手感变量放哪里**：跑 `node scripts/spring.mjs --tokens --format motion`，存进 `src/lib/motion.ts` 统一导出 `springs` 与 `easings`。
+1. **手感变量放哪里**：跑 `node scripts/spring.mjs --tokens --format motion`，存进 `src/lib/motion.ts` 统一导出 `springs` 与 `easings`。照抄输出的刚度和阻尼，不要改写成 `visualDuration` + `bounce`：Motion 对 `visualDuration` 另有一套换算，同样的数字会比其他栈慢一截。
    ```ts
    export const springs = {
-     snap: { type: "spring" as const, visualDuration: 0.28, bounce: 0.12 },
-     glide: { type: "spring" as const, visualDuration: 0.42, bounce: 0 },
+     snap: { type: "spring" as const, stiffness: 503.6, damping: 39.49, mass: 1 },
+     glide: { type: "spring" as const, stiffness: 223.8, damping: 29.92, mass: 1 },
    };
    ```
 2. **进场与离场**：用 `<AnimatePresence>` 包住条件渲染节点，离场在 `exit` 里单独设更短的加速过渡。

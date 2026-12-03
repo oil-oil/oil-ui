@@ -4,7 +4,7 @@ description: 设计、实现和优化网页与 App 的界面动效：按下与�
 license: MIT
 compatibility: Oil UI 的配套动效 Skill，开源版与 Pro 都可用；脚本需 Node.js 22+，动效检查另需本机 Chrome、Chromium 或 Edge；不需要 Key。
 metadata:
-  version: "0.34.10"
+  version: "0.34.11"
 ---
 
 # oil-motion-effect
@@ -33,7 +33,7 @@ OIL_MOTION_EFFECT="<当前 SKILL.md 所在的绝对目录>"
 | 每个区块滚动进入时都淡入上浮 | 只留给真正需要引导的一两处；内容页直接显示 | `scroll-reveal-everywhere` |
 | `transition: all .3s ease` | 只写会变的属性；位移和缩放用弹簧或明确的 ease-out | `transition-all` `default-ease` |
 | 弹窗、菜单从 `scale(0)` 或屏幕中心长出来 | 从触发它的位置展开，缩放从 0.95–0.97 起步，配合透明度 | `scale-from-zero` |
-| 悬停上浮 8px 以上、放大 1.05 倍以上 | 上浮 2–4px 或只加深阴影；放大不超过 1.03 | `big-hover` |
+| 悬停上浮 8px 以上、放大超过 1.05 倍 | 上浮 2–4px 或只加深阴影；放大不超过 1.03 | `big-hover` |
 | 首屏十几个元素排队出场 | 主角先到，第一层内容跟上，总时长 800ms 以内，只在首次进入时播放 | `slow-entrance` `too-many-entrances` |
 | 背景漂浮、脉冲、渐变流动一直循环 | 最多一处，而且表达状态（加载中、录音中、在线） | `idle-loops` |
 | 只做悬停，按下没有反应 | 按下立刻缩到 0.97 左右，松开弹回 | `no-press-feedback` |
@@ -65,7 +65,7 @@ OIL_MOTION_EFFECT="<当前 SKILL.md 所在的绝对目录>"
 
 3. **弹层必有动效**：**弹窗、抽屉、底部面板、菜单这类必须有动效的元素是基本要求，必须逐个深度检查并全部修到 ✗ 为 0**；其余按草稿逐条判断。
 4. **搜源码补盲区**：找出只在登录后或特定状态出现的弹层、列表增删、数字变化、页面切换，写进 `motion-plan.json`。
-5. **实现并验收**：优先用运行时 [assets/motion-kit.js](assets/motion-kit.js) 实现，最后跑 `--plan` 验收，交付说明附体检前后对比。
+5. **实现并验收**：项目已有动效库（Motion、GSAP 等）就沿用它；没有时优先用运行时 [assets/motion-kit.js](assets/motion-kit.js) 实现。最后跑 `--plan` 验收，交付说明附体检前后对比。
 
 ## 主流程
 
@@ -107,13 +107,13 @@ OIL_MOTION_EFFECT="<当前 SKILL.md 所在的绝对目录>"
 node "$OIL_MOTION_EFFECT/scripts/spring.mjs" --tokens [--format css|tailwind|motion|react-spring|reanimated|gsap|swiftui|uikit|compose|flutter]
 ```
 
-把输出的手感变量写进项目，所有动效只从这几种手感里选：`snap`（开关、选中、小控件）、`glide`（面板、抽屉、气泡）、`flow`（视图切换、大面积位移）、`pop`（只给徽章、点赞这类小物件）。需要别的手感时，用 `--response` 和 `--bounce` 现算，不手写曲线。手感怎么从产品材质推出来、时长和幅度取多少，见 [references/feel.md](references/feel.md)。
+把输出的手感变量写进项目，所有动效只从这几种手感里选：`snap`（开关、选中、小控件）、`glide`（面板、抽屉）、`flow`（视图切换、大面积位移）、`pop`（只给徽章、点赞这类小物件）。需要别的手感时，用 `--response` 和 `--bounce` 现算，不手写曲线。手感怎么从产品材质推出来、时长和幅度取多少，见 [references/feel.md](references/feel.md)。
 
 ### 3. 按效果库实现
 
-按要做的元素查 [references/patterns.md](references/patterns.md)（按外部动效站、GSAP、Motion、Codrops 的分类查找对应卡片见 [references/coverage.md](references/coverage.md)），只读用得到的那几张卡。每张卡给出目的、手感、参数、代码、常见错法和减少动态效果时的替代。重复出现的进出场、错峰、共享元素、裁切形变、数字滚动、滚动推进、按下反馈，优先用 [assets/motion-kit.js](assets/motion-kit.js)，见 [references/kit.md](references/kit.md)。实现时守住几条：
+按要做的元素查 [references/patterns.md](references/patterns.md)（按外部动效站、GSAP、Motion、Codrops 的分类查找对应卡片见 [references/coverage.md](references/coverage.md)），只读用得到的那几张卡。每张卡给出目的、手感、参数、代码、常见错法和减少动态效果时的替代。重复出现的进出场、错峰、共享元素、裁切形变、数字滚动、滚动推进、按下反馈、跟手拖拽，优先用 [assets/motion-kit.js](assets/motion-kit.js)，见 [references/kit.md](references/kit.md)。实现时守住几条：
 
-- 只动 transform 和 opacity；动效从被操作的地方出发（设好 `transform-origin`）。
+- 只动 transform、opacity 和 clip-path（很小的元素才过渡宽高）；动效从被操作的地方出发（设好 `transform-origin`）。
 - 业务状态立刻更新，不等动画播完；动画能被打断，新动画从当前位置接着走。
 - 一个动作引起的变化朝同一个方向，主角先动，被带动的晚 40–80ms、幅度更小。
 
@@ -123,7 +123,7 @@ node "$OIL_MOTION_EFFECT/scripts/spring.mjs" --tokens [--format css|tailwind|mot
 node "$OIL_MOTION_EFFECT/scripts/motion_check.mjs" <页面路径或 URL> --action "click:<主按钮>" --action "hover:<卡片>" --action "spam:<开关>"
 ```
 
-- ✗ 必须全部修掉；! 逐条判断，不修的在交付说明里写理由。
+- ✗ 必须全部修掉；! 逐条判断，不修的在交付说明里写理由。唯一例外：某条计划确实由脚本逐帧驱动而被报成 `plan-missing`，对着逐帧图确认后在交付说明里写明，见 [references/check.md](references/check.md) 的「局限」。
 - **用看图工具打开每一张逐帧图**：主角是否先动、方向是否一致、有没有从奇怪的位置飞来、有没有重影和跳动、结尾是否干净落定。脚本只能抓固定毛病，手感要靠看。
 - 手机再用 `--viewport 390x844` 跑一次。参数、每个检查项的含义和局限见 [references/check.md](references/check.md)。
 

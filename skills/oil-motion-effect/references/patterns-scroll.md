@@ -310,8 +310,8 @@ document.querySelectorAll('.tilt-card').forEach((card) => {
 ## 拖拽惯性
 
 - **目的**：反馈和来路。松手后顺着脱手速度滑向最近的停靠点，到头有阻尼回弹。
-- **手感**：跟手阶段 `0ms`；松手归位用 `glide`。
-- **做法**：拖拽中直接更新 `translate`，不加过渡；松手时按位移和速度决定落入上一档还是下一档，若已经处于第一档或最后一档（越界拉拽），拉拽幅度按 `0.3` 阻尼折算（到头最多 `12px`），松手立即用 `--spring-glide` 弹回边界。
+- **手感**：跟手阶段直接写位移；松手归位用 `glide`，带上松手速度。
+- **做法**：整条轨道交给 `drag()` 横向拖动，停靠点写进 `snaps`。松手时按脱手速度把落点往前投射，落入离投射落点最近的一档，所以轻轻一甩就能翻到下一档。已经在第一档或最后一档还继续拉，由 `drag()` 的橡皮筋给阻力（越拉越重），松手弹回边界。按钮是同一套位置的另一个入口。
 - **代码**：
 
 ```html
@@ -322,26 +322,28 @@ document.querySelectorAll('.tilt-card').forEach((card) => {
 
 ```css
 .flick-track { width: 260px; padding: 12px; border: 1px solid #e4e4e7; border-radius: 10px; background: #fff; overflow: hidden; }
-.flick-Shuttle { display: flex; gap: 10px; margin-bottom: 10px; translate: 0 0; transition: translate var(--spring-glide-duration) var(--spring-glide); }
+.flick-Shuttle { display: flex; gap: 10px; margin-bottom: 10px; cursor: grab; user-select: none; }
 .flick-chip { flex: 0 0 180px; padding: 14px; border-radius: 8px; background: #f4f4f5; font-weight: 500; }
-.flick-track[data-pos="1"] .flick-Shuttle { translate: -110px 0; }
-.flick-track[data-edge="true"] .flick-Shuttle { translate: -122px 0; transition: translate 110ms var(--ease-out); }
 .flick-next { padding: 6px 12px; border: 0; border-radius: 7px; background: #18181b; color: #fff; font: inherit; cursor: pointer; transition: scale 100ms var(--ease-out); }
 .flick-next:active { scale: 0.96; }
-@media (prefers-reduced-motion: reduce) { .flick-Shuttle { transition: none; } }
 ```
 
 ```js
+import { drag } from "./motion-kit.js";
+
 document.querySelectorAll('.flick-track').forEach((track) => {
-  track.querySelector('.flick-next').addEventListener('click', () => {
-    if (track.dataset.pos === '0') { track.dataset.pos = '1'; return; } track.dataset.edge = 'true'; setTimeout(() => { track.dataset.edge = 'false'; track.dataset.pos = '0'; }, 120);
+  const STOPS = [0, -110];
+  const ctl = drag(track.querySelector('.flick-Shuttle'), {
+    axis: 'x', min: STOPS[STOPS.length - 1], max: STOPS[0], snaps: STOPS,
+    onSettle: (x) => { track.dataset.pos = String(STOPS.indexOf(x)); },
   });
+  track.querySelector('.flick-next').addEventListener('click', () => ctl.set(ctl.get() === STOPS[0] ? STOPS[1] : STOPS[0]));
 });
 ```
 
-- **常见错法**：松手后立刻死停在半路不归位；已经拉到最后一页还毫无反应，看不出是卡住了还是没内容了。
-- **减少动态效果**：直接切换到目标停靠档位，不做惯性滑行与越界回弹。
-- **检查**：`--action "click:.flick-next"`。逐帧图里轨道先迅速起速再阻尼停靠在第二组，无过冲乱晃。
+- **常见错法**：松手后立刻死停在半路不归位；只看拖了多远、不看甩得多快；已经拉到最后一页还毫无反应，看不出是卡住了还是没内容了；只有按钮能换档，手指拖不动。
+- **减少动态效果**：跟手拖动保留；松手或点按钮后直接切换到目标停靠档位，不做惯性滑行与越界回弹。
+- **检查**：`--action "click:.flick-next"`。逐帧图里轨道先迅速起速再阻尼停靠在第二组，无过冲乱晃。用手再确认：轻轻一甩能翻到下一档；在最后一档继续往左拉越来越重，松手弹回。
 - **参考**：[WWDC Animate with springs](https://developer.apple.com/videos/play/wwdc2023/10158/) 关于手势脱手速度衔接无过冲弹簧的讲解。
 
 ## 横向卡片
@@ -462,7 +464,7 @@ document.querySelectorAll('.step-wheel').forEach((box) => {
 
 - **目的**：引导和来路。在紧凑的作品目录或文章列表里，悬停或键盘聚焦某一行时，对应的缩略预览卡在行侧柔和浮出并随指针微移；移开后加速收起。
 - **何时用 / 何时不该用**：用于作品索引、案例名录、脚注引用预览；预览浮层必须设 `pointer-events: none` 绝不遮挡链接本身的点击，且键盘 `focus-visible` 也能看到同等的预览。
-- **手感与具体数值**：浮出用 `enter(..., { from: "up", distance: 8, scale: 0.96, feel: "glide" })`；指针在行内横向移动时，预览卡水平跟随偏移 `(px - 0.5) * 24px`（`180ms --ease-out`）；移开用 `exit()` 加速消失。
+- **手感与具体数值**：浮出用 `enter(..., { from: "up", distance: 8, scale: 0.96, feel: "glide" })`；指针在行内横向移动时，预览卡水平跟随偏移 `(px - 0.5) * 20px`（`180ms --ease-out`）；移开用 `exit()` 加速消失。
 - **做法**：所有行共用同一个预览浮层 `.hlp-float`；行之间快速划过时只平滑切换浮层位置与封面色块，不反复销毁重建节点。
 - **代码**：
 

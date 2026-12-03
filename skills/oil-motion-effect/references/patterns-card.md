@@ -16,8 +16,8 @@
 ## 叠卡滑走
 
 - **目的**：来路和反馈。往哪边甩，顶卡就带着倾角往哪边飞出，底下那张顺势升上顶层接替。
-- **手感**：跟手拖拽 `0ms`；脱手飞出 `240ms --ease-exit`；底卡递进升起用 `glide`。
-- **做法**：三张卡叠放，第 2、3 张分别设 `scale: 0.95; translate: 0 10px` 与 `scale: 0.90; translate: 0 20px`。按住顶卡横向拖动时位移直连指针，旋转角按 `dx * 0.06deg` 计算（上限 `±12deg`）；位移超过 `80px` 或点击切换按钮时，顶卡朝该侧飞出（`translate: 240px -14px; rotate: 11deg; opacity: 0`），结束后移到队尾复位，底下两张用 `--spring-glide` 放大并上移 `10px` 补到前面。
+- **手感**：跟手时直接写位移和倾角；脱手飞出或弹回用 `glide`，带上松手速度；底卡递进升起用 `glide`。
+- **做法**：三张卡叠放，第 2、3 张分别缩小并下移。顶卡交给 `drag()` 横向拖动，倾角按 `位移 × 0.06deg` 跟着走（上限 `±12deg`）。松手时看按速度投射出去的落点：超过 `80px` 就朝那一侧飞出（飞到 `±260px`，越远越透明），否则弹回原位；所以拖得不远但甩得快，一样能甩走。决定飞出的那一刻，底下两张立刻开始递进，不等顶卡飞完。顶卡停稳后挪到队尾复位，下一张成为新的顶卡。
 - **代码**：
 
 ```html
@@ -34,42 +34,72 @@
 ```css
 .deck-swipe { width: 280px; }
 .deck-stage { position: relative; height: 146px; margin-bottom: 12px; }
-.deck-card { position: absolute; inset: 0 0 24px 0; display: grid; align-content: space-between; padding: 14px 16px; border: 1px solid #e4e4e7; border-radius: 12px; background: #fff; box-shadow: 0 8px 20px -10px rgba(24,24,27,.14); transform-origin: 50% 90%; transition: translate var(--spring-glide-duration) var(--spring-glide), scale var(--spring-glide-duration) var(--spring-glide), rotate var(--spring-glide-duration) var(--spring-glide), opacity 220ms var(--ease-out); }
+.deck-card { position: absolute; inset: 0 0 24px 0; display: grid; align-content: space-between; padding: 14px 16px; border: 1px solid #e4e4e7; border-radius: 12px; background: #fff; box-shadow: 0 8px 20px -10px rgba(24,24,27,.14); transform-origin: 50% 90%; user-select: none; transition: translate var(--spring-glide-duration) var(--spring-glide), scale var(--spring-glide-duration) var(--spring-glide), opacity 220ms var(--ease-out); }
 .deck-card span { font-size: 12.5px; color: #71717a; }
-.deck-card[data-pos="0"] { z-index: 3; scale: 1; translate: 0 0; opacity: 1; }
+.deck-card[data-pos="0"] { z-index: 3; scale: 1; translate: 0 0; opacity: 1; cursor: grab; }
 .deck-card[data-pos="1"] { z-index: 2; scale: 0.94; translate: 0 10px; opacity: 0.82; }
 .deck-card[data-pos="2"] { z-index: 1; scale: 0.88; translate: 0 20px; opacity: 0.56; }
-.deck-card[data-leaving="true"] { z-index: 4; translate: 220px -14px; rotate: 11deg; opacity: 0; transition: translate 240ms var(--ease-exit), rotate 240ms var(--ease-exit), opacity 220ms var(--ease-exit); }
+.deck-card[data-live="true"] { z-index: 4; transition: none; } /* 在手里或正在飞：位移、倾角、透明度都由脚本直接写 */
 .deck-toss { padding: 7px 14px; border: 0; border-radius: 999px; background: #18181b; color: #fff; font: inherit; cursor: pointer; transition: scale 100ms var(--ease-out); }
 .deck-toss:active { scale: 0.96; }
-@media (prefers-reduced-motion: reduce) { .deck-card, .deck-card[data-leaving="true"] { rotate: 0deg; transition: none; } }
+@media (prefers-reduced-motion: reduce) { .deck-card { transition: none; } }
 ```
 
 ```js
+import { drag } from "./motion-kit.js";
+
 document.querySelectorAll('.deck-swipe').forEach((box) => {
   const cards = [...box.querySelectorAll('.deck-card')];
-  let busy = false;
+  const OUT = 260, DECIDE = 80;
+  let ctl = null, leaving = false;
+  const topCard = () => cards.find((c) => c.dataset.pos === '0');
+  const advance = (top) => cards.forEach((c) => { if (c !== top) c.dataset.pos = String(Number(c.dataset.pos) - 1); });
+  const bind = () => {
+    const top = topCard();
+    const grab = () => { top.dataset.live = 'true'; };
+    top.addEventListener('pointerdown', grab);
+    ctl = drag(top, {
+      axis: 'x', min: -OUT, max: OUT,
+      onMove: (x) => {
+        top.style.rotate = `${Math.max(-12, Math.min(12, x * 0.06))}deg`;
+        top.style.opacity = String(1 - Math.min(1, Math.max(0, (Math.abs(x) - DECIDE) / (OUT - DECIDE))));
+      },
+      onRelease: ({ projected }) => {
+        if (Math.abs(projected) <= DECIDE) return 0;
+        leaving = true;
+        top.style.pointerEvents = 'none'; // 已经甩出去的卡不能再被抓回来
+        advance(top);                      // 底下两张现在就开始递进
+        return Math.sign(projected) * OUT;
+      },
+      onSettle: (x) => {
+        if (x === 0) { delete top.dataset.live; return; }
+        ctl.destroy();
+        top.removeEventListener('pointerdown', grab);
+        top.style.translate = top.style.rotate = top.style.opacity = top.style.pointerEvents = '';
+        top.dataset.pos = '2';            // 仍是 live（无过渡）：直接出现在队尾，不从远处飞回来
+        void top.offsetWidth;
+        delete top.dataset.live;
+        leaving = false;
+        bind();
+      },
+    });
+  };
+  bind();
   box.querySelector('.deck-toss').addEventListener('click', () => {
-    if (busy) return;
-    const top = cards.find((c) => c.dataset.pos === '0');
-    busy = true;
-    top.dataset.leaving = 'true';
-    cards.forEach((c) => { if (c !== top) c.dataset.pos = String(Number(c.dataset.pos) - 1); });
-    top.addEventListener('transitionend', () => {
-      top.style.transition = 'none';
-      delete top.dataset.leaving;
-      top.dataset.pos = '2';
-      void top.offsetWidth;
-      top.style.transition = '';
-      busy = false;
-    }, { once: true });
+    if (leaving) return;
+    const top = topCard();
+    leaving = true;
+    top.dataset.live = 'true';
+    top.style.pointerEvents = 'none';
+    advance(top);
+    ctl.set(OUT);
   });
 });
 ```
 
-- **常见错法**：顶卡直接原地 `opacity: 0` 消失，看不出被甩向哪边；底下那张卡等顶卡完全消失后才突然硬跳到 `scale(1)`；拖拽途中挂着 `300ms` 过渡导致卡片拖泥带水。
-- **减少动态效果**：不播放甩出弧线和旋转，直接切换三张卡的前后层级。
-- **检查**：`--action "click:.deck-toss"`。逐帧图里顶卡向右上方倾斜飞出，同时第 2 张卡平滑放大升上顶层，队尾归位时不闪烁。
+- **常见错法**：顶卡直接原地 `opacity: 0` 消失，看不出被甩向哪边；底下那张卡等顶卡完全消失后才突然硬跳到 `scale(1)`；拖拽途中挂着 `300ms` 过渡导致卡片拖泥带水；只看拖了多远、不看甩得多快；只有按钮能滑走，手指拖不动。
+- **减少动态效果**：跟手拖动保留；松手或点按钮后不播甩出弧线和旋转，直接切换三张卡的前后层级。
+- **检查**：`--action "click:.deck-toss"`。逐帧图里顶卡向右倾斜飞出，同时第 2 张卡平滑放大升上顶层，队尾归位时不闪烁。用手再确认：拖一小段轻轻一甩能甩走；拖过去又慢慢拖回来松手，卡片弹回原位、底下两张不动。
 
 ## 扇形展开
 
@@ -180,7 +210,7 @@ document.querySelectorAll('.flip-card').forEach((card) => {
 
 - **目的**：来路和引导。五张画册卡排在一圈看不见的圆环上，正面一张最大最亮，点右侧那张，整圈顺着圆弧转到面前。
 - **手感**：整圈转位与景深缩放用 `glide`。
-- **做法**：按每张卡离当前主卡的环形步差 `d`（取 `-2, -1, 0, 1, 2`）赋位：正面（`d = 0`）`translate: 0 0; scale: 1; rotateY(0deg); opacity: 1; z-index: 3`；左右邻卡（`d = ±1`）`translate: ±76px 4px; scale: 0.85; rotateY(∓16deg); opacity: 0.72; z-index: 2`；后排（`d = ±2`）`translate: ±120px 10px; scale: 0.72; rotateY(∓26deg); opacity: 0.34; z-index: 1`。点侧卡或「转到下一张」时更新每张卡的 `data-slot`，整圈用 `--spring-glide` 同步换位。
+- **做法**：按每张卡离当前主卡的环形步差 `d`（取 `-2, -1, 0, 1, 2`）赋位：正面（`d = 0`）`translate: 0 0; scale: 1; rotateY(0deg); opacity: 1; z-index: 3`；左右邻卡（`d = ±1`）`translate: ±76px 4px; scale: 0.85; rotateY(∓16deg); opacity: 0.74; z-index: 2`；后排（`d = ±2`）`translate: ±118px 10px; scale: 0.72; rotateY(∓26deg); opacity: 0.32; z-index: 1`。点侧卡或「转到下一张」时更新每张卡的 `data-slot`，整圈用 `--spring-glide` 同步换位。
 - **代码**：
 
 ```html
@@ -278,9 +308,9 @@ document.querySelectorAll('.stack-scroll').forEach((box) => {
 
 ## 卡片展开成整页
 
-- **目的**：来路。点列表里的一张文章卡，它的外框直接扩展成占满容器的阅读页，配图长成页首主图，不跳页也不闪白；点返回原路缩回列表。
-- **手感**：展开用 `glide`；文章正文晚 `60ms` 用 `200ms --ease-out` 淡入；收起返回用 `220ms --ease-exit`。
-- **做法**：被点的卡片保持同一个视觉容器（或同位共享层），外框从卡片槽位扩展到全幅，圆角与阴影同步过渡，没被点中的兄弟卡片往下偏移 `12px` 并淡出；展开到位时页首返回按钮与正文段落浮现。点返回时正文先收起，外框顺滑缩回原位。
+- **目的**：来路。点列表里的一张文章卡，它的外框直接扩展成占满容器的阅读页，配图长成页首主图，不跳页也不闪白；点返回时阅读页收起、露出列表。
+- **手感**：展开用 `glide`；文章正文晚 `60ms` 用 `200ms --ease-out` 淡入；收起返回用 `260ms --ease-exit`。
+- **做法**：被点的卡片保持同一个视觉容器（或同位共享层），外框从卡片槽位扩展到全幅，圆角与阴影同步过渡，没被点中的兄弟卡片往下偏移 `12px` 并淡出；展开到位时页首返回按钮与正文段落浮现。点返回时阅读页下沉 `8px`、缩到 `0.94` 并淡出，兄弟卡片回到原位。
 - **代码**：
 
 ```html
@@ -352,7 +382,7 @@ document.querySelectorAll('.card-full').forEach((box) => {
 
 - **常见错法**：不管点哪张卡，阅读页都从屏幕正中央 `scale(0)` 弹出来；点返回后整个列表重新播一遍入场动画。
 - **减少动态效果**：去掉放大与位移，列表与整页阅读层直接做 `120ms` 透明度替换。
-- **检查**：`--action "click:.cf-item.is-target" --action "click:.cf-back"`。逐帧图里第一张卡向上下两端撑满成阅读页、第二张卡向下退让，正文紧随页首浮现；点返回后原路收回第一张卡的位置。
+- **检查**：`--action "click:.cf-item.is-target" --action "click:.cf-back"`。逐帧图里第一张卡向上下两端撑满成阅读页、第二张卡向下退让，正文紧随页首浮现；点返回后阅读页下沉缩小并淡出，两张卡回到原位。
 
 ## 卡片悬停倾斜与光泽
 

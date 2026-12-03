@@ -52,8 +52,9 @@ async function launch() {
   const profile = mkdtempSync(join(tmpdir(), "oil-motion-check-"));
   const chrome = spawn(findChrome(), ["--headless=new", "--use-mock-keychain", "--password-store=basic", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
   const portFile = join(profile, "DevToolsActivePort");
-  for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
-  if (!existsSync(portFile)) throw new Error("Chrome 没有在 10 秒内启动调试端口。");
+  // 机器忙的时候（CI 上并行跑测试、冷启动）Chrome 起得慢，多等一会儿比误报启动失败好
+  for (let i = 0; i < 300 && !existsSync(portFile); i++) await sleep(100);
+  if (!existsSync(portFile)) throw new Error("Chrome 没有在 30 秒内启动调试端口。");
   const [port, path] = readFileSync(portFile, "utf8").trim().split("\n");
   const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
   await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = () => fail(new Error("连不上 Chrome 调试端口。")); });
@@ -82,6 +83,14 @@ async function launch() {
   }
   return { send, listeners, close };
 }
+
+// 放慢动画（Animation.setPlaybackRate）会连带放慢 requestAnimationFrame 回调拿到的时间戳，performance.now() 却不变。
+// 页面里很常见的「起点取 performance.now()，每帧用回调时间戳相减」会因此算出负的进度（数字倒着跑、弹窗停在透明）。
+// 统一把回调时间戳换成 performance.now()：每帧用脚本改样式的动画按真实速度正常播放，不被放慢，也不会算错。
+const RAF_CLOCK = String.raw`(() => {
+  const raf = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = (cb) => raf(() => cb(performance.now()));
+})()`;
 
 // 一个页面会话：记录动画、控制台报错和长帧。
 async function openPage(browser, { width, height, reduced = false }) {
@@ -112,6 +121,7 @@ async function openPage(browser, { width, height, reduced = false }) {
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
   if (reduced) await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await send("Page.addScriptToEvaluateOnNewDocument", { source: LOAF_OBSERVER });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: RAF_CLOCK });
   return page;
 }
 
@@ -445,15 +455,58 @@ const OVERLAY_SCRIPT = String.raw`(() => {
   const OV = 'dialog, [role=dialog], [role=alertdialog], [role=menu], [role=listbox], [role=tooltip], [popover], [aria-modal=true], [class*=modal], [class*=Modal], [class*=drawer], [class*=Drawer], [class*=sheet], [class*=Sheet], [class*=popover], [class*=Popover], [class*=dropdown], [class*=Dropdown], [class*=menu], [class*=Menu], [class*=dialog], [class*=Dialog], [class*=toast], [class*=Toast]';
   const visible = (el) => { const s = getComputedStyle(el); const r = el.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > 0.02 && r.width > 8 && r.height > 8; };
   const floating = (el) => { const s = getComputedStyle(el); const r = el.getBoundingClientRect(); return (s.position === 'fixed' || s.position === 'absolute') && r.width * r.height > innerWidth * innerHeight * 0.01; };
+  // 弹层浮在当前画面上：离视口超过一屏的不算（页面别处自动播放的演示、滚动叙事里的层）；留一屏余量给从屏幕外滑进来的抽屉和底部面板。
+  const near = (el) => { const r = el.getBoundingClientRect(); return r.bottom > -innerHeight && r.top < innerHeight * 2 && r.right > -innerWidth && r.left < innerWidth * 2; };
   const candidates = () => [...new Set([...document.querySelectorAll(OV), ...[...document.body.querySelectorAll('*')].filter(floating)])];
+  const fresh = () => candidates().filter((el) => !el.dataset.mcSeen && !el.dataset.mcNoise && near(el) && (visible(el) || el.getAnimations().length));
+  // 画面签名：整体透明度（连同祖先）、屏幕矩形、裁切和滤镜。每帧用脚本改样式的进出场不进浏览器动画接口，靠它取证。
+  const sig = (el) => {
+    if (!el.isConnected) return 'gone';
+    let o = 1;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const s = getComputedStyle(n); if (s.display === 'none' || s.visibility === 'hidden') return 'hidden'; o *= Number(s.opacity); }
+    const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    return [o.toFixed(2), r.left.toFixed(1), r.top.toFixed(1), r.width.toFixed(1), r.height.toFixed(1), s.clipPath, s.filter].join('|');
+  };
+  let watching = null;
   return { mark() { for (const el of candidates()) if (visible(el)) el.dataset.mcSeen = '1'; },
+    // 没有任何操作时自己冒出来的层是页面在自动播放，不是这次点击打开的弹层
+    noise() { for (const el of fresh()) el.dataset.mcNoise = '1'; },
     find() {
-      const fresh = candidates().filter((el) => !el.dataset.mcSeen && (visible(el) || el.getAnimations().length));
-      const top = fresh.filter((el) => !fresh.some((o) => o !== el && o.contains(el)));
+      const f = fresh();
+      const top = f.filter((el) => !f.some((o) => o !== el && o.contains(el)));
       top.sort((a, b) => (b.matches('dialog,[role=dialog],[role=alertdialog],[aria-modal=true],[role=menu],[role=listbox]') - a.matches('dialog,[role=dialog],[role=alertdialog],[aria-modal=true],[role=menu],[role=listbox]')) || (b.getBoundingClientRect().width * b.getBoundingClientRect().height - a.getBoundingClientRect().width * a.getBoundingClientRect().height));
       return top;
+    },
+    // 逐帧记录 getEls() 给出的元素：画面签名变了几次、从第一次变到最后一次变隔了多久
+    watch(getEls, ms = 1500) {
+      if (watching) watching.on = false;
+      const stats = new Map(), state = { stats, on: true }, t0 = performance.now();
+      let scanned = -1e9;
+      watching = state;
+      const tick = () => {
+        if (!state.on) return;
+        const now = performance.now();
+        if (now - scanned > (stats.size ? 100 : 30)) { scanned = now; for (const el of getEls()) if (el && !stats.has(el) && stats.size < 8) stats.set(el, { last: null, changes: 0, from: 0, to: 0 }); }
+        for (const [el, st] of stats) { const g = sig(el); if (st.last === null) st.last = g; else if (g !== st.last) { st.last = g; if (!st.changes) st.from = now; st.changes++; st.to = now; } }
+        if (now - t0 < ms) requestAnimationFrame(tick); else state.on = false;
+      };
+      requestAnimationFrame(tick);
+    },
+    // ov 自己、它里面或包着它的被记录元素里，变化最多的那一个；ov 为空时取全部记录里最多的
+    motionOf(ov) {
+      if (!watching) return null;
+      let best = null;
+      for (const [el, st] of watching.stats) {
+        if (ov && !(el === ov || ov.contains(el) || el.contains(ov))) continue;
+        const m = { changes: st.changes, ms: st.changes ? Math.round(st.to - st.from) + 16 : 0 };
+        if (!best || m.changes > best.changes) best = m;
+      }
+      return best;
     } };
 })()`;
+
+// 画面签名至少连续变了 3 次、前后跨了 40ms 以上，才算脚本逐帧驱动的动画；一次到位的显示和隐藏只变 1 次
+const scripted = (m) => !!(m && m.changes >= 3 && m.ms >= 40);
 
 function overlayInfo(triggerSel, phase) {
   const api = window.__mcOverlay;
@@ -478,7 +531,7 @@ function overlayInfo(triggerSel, phase) {
   const locked = ["hidden", "clip"].includes(getComputedStyle(document.body).overflowY) || ["hidden", "clip"].includes(getComputedStyle(document.documentElement).overflowY) || !!document.querySelector("dialog:modal");
   const name = ov.tagName.toLowerCase() + (ov.id ? "#" + ov.id : "") + [...ov.classList].slice(0, 2).map((c) => "." + c).join("") + (ov.getAttribute("role") ? `[role=${ov.getAttribute("role")}]` : "");
   return { name, modal, gap: gap === null ? null : Math.round(gap), animations: anims.length, maxMs: Math.round(Math.max(0, ...timings)), minScale: scales.length ? Math.min(...scales) : null,
-    focusInside: ov.contains(document.activeElement), focusOnTrigger: document.activeElement === trigger, visible: visibleNow, locked, scrollable: root.scrollHeight > innerHeight + 10 };
+    focusInside: ov.contains(document.activeElement), focusOnTrigger: document.activeElement === trigger, visible: visibleNow, locked, scrollable: root.scrollHeight > innerHeight + 10, js: api.motionOf(ov) };
 }
 
 async function auditOverlay(page, ctx, comp) {
@@ -486,6 +539,9 @@ async function auditOverlay(page, ctx, comp) {
   await evaluate(page, (script) => { window.__mcOverlay = eval(script); document.querySelectorAll("[data-mc-overlay],[data-mc-seen]").forEach((el) => { delete el.dataset.mcOverlay; delete el.dataset.mcSeen; }); window.__mcOverlay.mark(); }, OVERLAY_SCRIPT);
   let point;
   try { point = await center(page, comp.selector); } catch { return { ...result, error: "找不到触发器" }; }
+  // 不操作先等一小会儿：这段时间里自己冒出来的层是页面在自动播放，后面不当成这次点击打开的弹层
+  await sleep(30 * ctx.slow);
+  await evaluate(page, () => { window.__mcOverlay.noise(); window.__mcOverlay.mark(); window.__mcOverlay.watch(() => window.__mcOverlay.find()); });
   await page.send("Animation.setPlaybackRate", { playbackRate: 1 / ctx.slow });
   const t0 = Date.now() / 1000;
   startRecording(page);
@@ -501,11 +557,13 @@ async function auditOverlay(page, ctx, comp) {
   result.open = open;
   result.sheetOpen = await writeSheet(ctx, page.frames, t0, `体检 打开 ${comp.label || comp.selector}`);
   const settled = await evaluate(page, overlayInfo, comp.selector, "settled");
+  if (settled?.js && (!open.js || settled.js.changes > open.js.changes)) open.js = settled.js;
   result.locked = settled?.locked ?? null;
   result.focusInside = settled?.focusInside ?? null;
   // 关闭：先按 Esc，不行再点页面左上角空白处
   const t1 = Date.now() / 1000;
   startRecording(page);
+  await evaluate(page, () => window.__mcOverlay.watch(() => [document.querySelector("[data-mc-overlay]")]));
   await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await sleep(30 * ctx.slow);
@@ -514,6 +572,7 @@ async function auditOverlay(page, ctx, comp) {
   let after = await evaluate(page, overlayInfo, comp.selector, "after");
   result.escCloses = !after || !after.visible;
   if (!result.escCloses) {
+    await evaluate(page, () => window.__mcOverlay.watch(() => [document.querySelector("[data-mc-overlay]")]));
     await mouse(page, "mousePressed", 6, 6); await mouse(page, "mouseReleased", 6, 6);
     await sleep(30 * ctx.slow);
     close = await evaluate(page, overlayInfo, comp.selector, "close");
@@ -524,6 +583,10 @@ async function auditOverlay(page, ctx, comp) {
   await page.send("Animation.setPlaybackRate", { playbackRate: 1 });
   result.closed = !after || !after.visible;
   result.close = close;
+  // 关掉后节点可能已被移除，按记录里的元素取离场的画面取证
+  const closeJs = await evaluate(page, () => window.__mcOverlay.motionOf(null));
+  if (result.close && closeJs) result.close.js = closeJs;
+  else if (closeJs) result.closeJs = closeJs;
   result.focusReturned = after?.focusOnTrigger ?? (await evaluate(page, (sel) => document.activeElement === document.querySelector(sel), comp.selector));
   result.sheetClose = await writeSheet(ctx, page.frames, t1, `体检 关闭 ${comp.label || comp.selector}`);
   // 快速开关：打开后 60ms 内关闭，不能卡在中间
@@ -709,10 +772,12 @@ function judge(report) {
   if (report.audit) {
     const ov = report.audit.items.filter((x) => x.kind === "overlay");
     const name = (x) => `${x.label || x.selector}（${x.open?.name || "弹层"}）`;
-    const noEnter = ov.filter((x) => !x.open.animations);
+    const noEnter = ov.filter((x) => !x.open.animations && !scripted(x.open.js));
     if (noEnter.length) add("error", "overlay-no-enter", "这些弹窗、抽屉或菜单打开时没有任何动画，直接闪现", noEnter.map(name));
-    const noExit = ov.filter((x) => x.closed && (!x.close || !x.close.animations));
+    const noExit = ov.filter((x) => x.closed && (!x.close || !x.close.animations) && !scripted(x.close?.js ?? x.closeJs));
     if (noExit.length) add("error", "overlay-no-exit", "这些弹层关闭时直接消失，没有离场动画（常见原因：用 display:none 或直接移除节点）", noExit.map(name));
+    const byScript = ov.filter((x) => (!x.open.animations && scripted(x.open.js)) || (x.closed && !x.close?.animations && scripted(x.close?.js ?? x.closeJs)));
+    if (byScript.length) add("warn", "overlay-script-driven", "这些弹层的进出场由脚本逐帧驱动，不进浏览器动画接口；缩放起点、时长上限和「减少动态效果」没法自动核对，看逐帧图确认", byScript.map((x) => `${name(x)}：进场约 ${x.open.js?.ms ?? 0}ms，离场约 ${(x.close?.js ?? x.closeJs)?.ms ?? 0}ms`));
     const zero = ov.filter((x) => x.open.minScale !== null && x.open.minScale < 0.5);
     if (zero.length) add("error", "overlay-scale-zero", "这些弹层从几乎 0 的大小缩放出来", zero.map(name));
     const slowExit = ov.filter((x) => x.close?.animations && x.open.animations && x.close.maxMs > x.open.maxMs);
@@ -929,7 +994,7 @@ function print(report) {
   if (report.audit) {
     const d = report.audit.discovered;
     lines.push(`体检：找到弹层触发器 ${d.overlays} 个（实际打开 ${report.audit.items.filter((x) => x.kind === "overlay").length} 个）、标签页 ${d.tabs} 组、折叠面板 ${d.accordions} 个、首屏按钮 ${d.buttons} 个`);
-    for (const x of report.audit.items.filter((i) => i.kind === "overlay")) lines.push(`  · ${x.label || x.selector} → ${x.open.name}：进场 ${x.open.animations ? x.open.maxMs + "ms" : "无动画"}，离场 ${x.close?.animations ? x.close.maxMs + "ms" : x.closed ? "无动画" : "未能关闭"}`);
+    for (const x of report.audit.items.filter((i) => i.kind === "overlay")) lines.push(`  · ${x.label || x.selector} → ${x.open.name}：进场 ${x.open.animations ? x.open.maxMs + "ms" : scripted(x.open.js) ? `脚本驱动约 ${x.open.js.ms}ms` : "无动画"}，离场 ${x.close?.animations ? x.close.maxMs + "ms" : !x.closed ? "未能关闭" : scripted(x.close?.js ?? x.closeJs) ? `脚本驱动约 ${(x.close?.js ?? x.closeJs).ms}ms` : "无动画"}`);
     lines.push(`  动效计划草稿：${report.audit.draft}`);
   }
   if (report.plan) lines.push(`动效计划：${report.plan.length} 条，其中 ${report.plan.filter((p) => p.animations && p.endMs <= p.limitMs).length} 条按计划做到`);
