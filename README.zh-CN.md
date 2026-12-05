@@ -32,7 +32,7 @@ Oil UI 不只用于多方向对比——默认先推荐一个明确方向直接�
 
 ## 快速上手
 
-**先在线看效果（免安装）：** 直接打开 [141 件可交互在线作品](https://ui.oiloil.org/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=quickstart-gallery)（每件附原始提示词与制作模型），或先逛一遍 [交互式原理与方法展厅](https://ui.oiloil.org/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=quickstart-intro)。
+**先在线看效果（免安装）：** 直接打开 [141 件可交互在线作品](https://ui.oiloil.org/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=quickstart-gallery)（每件附原始提示词与制作模型）、逛一遍 [交互式原理与方法展厅](https://ui.oiloil.org/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=quickstart-intro)，或[直接输入需求在线试跑 Oil UI](https://socialistic.ai/zh/skill/oil-ui-1bb045?utm_source=github&utm_medium=readme&utm_campaign=20261203-trending-skills-active-repos&utm_content=hyperlink)。
 
 **本地跑起来（约 90 秒）：**
 
