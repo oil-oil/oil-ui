@@ -32,7 +32,7 @@ Oil UI は単なる比較生成ツールではありません。通常は 1 つ�
 
 ## クイックスタート
 
-**まずはブラウザで確認（インストール不要）：** [141 件のライブ事例](https://ui.oiloil.org/ja/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=quickstart-gallery)（実際のプロンプトと使用モデル付き）や、[仕組みと事例ガイド](https://ui.oiloil.org/ja/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=quickstart-intro)をご覧いただけます。
+**まずはブラウザで確認（インストール不要）：** [141 件のライブ事例](https://ui.oiloil.org/ja/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=quickstart-gallery)（実際のプロンプトと使用モデル付き）や、[仕組みと事例ガイド](https://ui.oiloil.org/ja/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=quickstart-intro)のほか、ご自身のブリーフで [Oil UI をブラウザ上で試す](https://socialistic.ai/ja/skill/oil-ui-1bb045?utm_source=github&utm_medium=readme&utm_campaign=20261203-trending-skills-active-repos&utm_content=hyperlink)こともできます。
 
 **ローカルで試す（約 90 秒）：**
 
