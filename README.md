@@ -32,7 +32,7 @@ Oil UI is not just a comparison generator—by default it recommends one clear v
 
 ## Quick Start
 
-**Explore online first (no install):** Open any of the [141 interactive live examples](https://ui.oiloil.org/en/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=quickstart-gallery) (each includes the prompt and model used), or step through the [interactive walkthrough](https://ui.oiloil.org/en/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=quickstart-intro).
+**Explore online first (no install):** Open any of the [141 interactive live examples](https://ui.oiloil.org/en/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=quickstart-gallery) (each includes the prompt and model used), step through the [interactive walkthrough](https://ui.oiloil.org/en/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=quickstart-intro), or [run Oil UI online in your browser](https://socialistic.ai/en/skill/oil-ui-1bb045?utm_source=github&utm_medium=readme&utm_campaign=20261203-trending-skills-active-repos&utm_content=hyperlink) with your own brief.
 
 **Run locally (~90 seconds):**
 
