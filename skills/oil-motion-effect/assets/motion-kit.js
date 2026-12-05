@@ -141,21 +141,55 @@ const rectOf = (el) => { const r = el.getBoundingClientRect(); return { x: r.lef
  * 让 el 从 first 的位置和大小，变到它现在的位置和大小（FLIP）。
  * 用法：const first = measure(el); 改变布局（换容器、展开、换页内视图）；await flip(el, first);
  * first 也可以是另一个元素（例如列表里的缩略图），用来做「缩略图长成详情」。
+ * 当大容器跨纵横比变形（ratio > 1.25）且未显式允许畸变时，自动改用等比微缩 + clip-path 裁切，防止文字/图片/iframe 被压扁拉宽。
  */
 export function measure(el) { return { ...rectOf(el), radius: getComputedStyle(el).borderRadius }; }
 
-export function flip(el, first, { feel: f = "glide", radius = true } = {}) {
+export function flip(el, first, { feel: f = "glide", radius = true, scale = true, allowDistort = false } = {}) {
   const a = first instanceof Element ? measure(first) : first;
   const b = measure(el);
   if (!b.w || !b.h) return Promise.resolve();
-  const dx = a.x - b.x, dy = a.y - b.y, sx = a.w / b.w, sy = a.h / b.h;
-  const frames = [
-    { transformOrigin: "0 0", transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, ...(radius ? { borderRadius: a.radius } : {}) },
-    { transformOrigin: "0 0", transform: "none", ...(radius ? { borderRadius: b.radius } : {}) },
-  ];
+  const fx = a.x ?? a.left ?? b.x, fy = a.y ?? a.top ?? b.y;
+  const fw = a.w ?? a.width ?? b.w, fh = a.h ?? a.height ?? b.h;
+  const dx = fx - b.x, dy = fy - b.y;
+  const sx = fw > 0 ? fw / b.w : 1, sy = fh > 0 ? fh / b.h : 1;
+  const ratio = sx > 0 && sy > 0 ? Math.max(sx / sy, sy / sx) : 1;
+  const hasContent = Boolean(el.childElementCount > 0 || (el.textContent || "").trim() || /^(IMG|VIDEO|CANVAS|SVG|IFRAME)$/.test(el.tagName));
+  const isSmallDecor = Math.max(b.w, b.h) < 80 || (Math.min(b.w, b.h) < 44 && !hasContent);
   // 终点就是元素自己的样子：播完撤掉动画，不让它留在元素上盖住之后设的 transform、transform-origin
   const release = (anim) => { if (anim.playState === "finished") anim.cancel(); return anim; };
   if (reduced()) return play(el, [{ opacity: 0 }, { opacity: 1 }], { feel: "out" }).then(release);
+
+  let frames;
+  if (scale && !allowDistort && ratio > 1.25 && !isSmallDecor) {
+    const cx = (fx + fw / 2) - (b.x + b.w / 2);
+    const cy = (fy + fh / 2) - (b.y + b.h / 2);
+    const insetX = Math.max(0, Math.min(b.w * 0.45, (b.w - fw) / 2));
+    const insetY = Math.max(0, Math.min(b.h * 0.45, (b.h - fh) / 2));
+    const rStart = (radius && a.radius) || b.radius || "0px";
+    const rEnd = (radius && b.radius) || "0px";
+    const useClip = insetX > 0.5 || insetY > 0.5;
+    frames = [
+      {
+        transformOrigin: "50% 50%",
+        transform: `translate(${cx}px, ${cy}px) scale(0.96)`,
+        ...(useClip ? { clipPath: `inset(${insetY.toFixed(1)}px ${insetX.toFixed(1)}px round ${rStart})` } : {}),
+        ...(radius && !useClip ? { borderRadius: rStart } : {}),
+      },
+      {
+        transformOrigin: "50% 50%",
+        transform: "none",
+        ...(useClip ? { clipPath: `inset(0px 0px round ${rEnd})` } : {}),
+        ...(radius && !useClip ? { borderRadius: rEnd } : {}),
+      },
+    ];
+  } else {
+    const fromTransform = scale ? `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` : `translate(${dx}px, ${dy}px)`;
+    frames = [
+      { transformOrigin: "0 0", transform: fromTransform, ...(radius ? { borderRadius: a.radius } : {}) },
+      { transformOrigin: "0 0", transform: "none", ...(radius ? { borderRadius: b.radius } : {}) },
+    ];
+  }
   return play(el, frames, { feel: f }).then(release);
 }
 

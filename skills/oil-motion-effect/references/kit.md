@@ -1,6 +1,8 @@
-# 运行时 `motion-kit.js`
+# 运行时参考片段 `motion-kit.js`（按需可选）
 
-主入口：[SKILL.md](../SKILL.md)。复制 `assets/motion-kit.js` 到项目里 `import`；React、Vue、Svelte 在挂载后调用（如 `useEffect`、`onMounted`）。
+主入口：[SKILL.md](../SKILL.md)。
+
+> **按需使用声明**：常规页面**优先直接用原生 CSS（`@keyframes`、`transition` 与定制 `cubic-bezier`）实现**，不要把整份 `assets/motion-kit.js` 拷贝进项目，也不要为了用它把普通脚本强改成 ES module。仅当页面确实需要「带松手初速度的拖拽惯性（`drag`）」「复杂跨容器共享元素（`flip` / `morphClip`）」或「粘性滚动阻尼推进（`scrub`）」时，再按需摘取单个函数参考。
 
 `motion-kit.js` 基于浏览器原生 Web Animations API，零依赖、框架无关，统一处理三件事：
 
@@ -188,12 +190,14 @@ import {
 
 ## `flip`
 
-- **用途**：共享元素与组件内一镜到底的最小单位（First-Last-Invert-Play）。让 `el` 从 `first` 的位置、大小和圆角，平滑变形到它当前在文档流中的新位置和大小。
+- **用途**：共享元素与组件内一镜到底的最小单位（First-Last-Invert-Play）。让 `el` 从 `first` 的位置、大小和圆角，平滑变形到它当前在文档流中的新位置和大小。内置跨纵横比防拉伸护栏：当大容器（非小图标或纯装饰细条）前后纵横比畸变系数 `max(sx/sy, sy/sx) > 1.25` 且未传 `allowDistort: true` 时，自动改用中心位移 + 等比微缩 `scale(0.96→1)` + 按尺寸差计算的 `clip-path: inset(...)`，确保内部文字、图片与 `<iframe>` 纵横比恒为 1:1 不被压扁拉宽。
 - **参数**：
   - `el`（`Element`）：处于新布局位置的目标元素。
   - `first`（`Element | { x, y, w, h, radius }`）：变化前由 `measure()` 记录的快照，或另一个源元素（如列表里的缩略图）。
   - `options.feel`（`string | object`，默认 `"glide"`）：变形手感（同列表补位用 `"glide"`，跨区大图飞行可用 `"flow"`）。
-  - `options.radius`（`boolean`，默认 `true`）：是否同步插值 `borderRadius`。
+  - `options.radius`（`boolean`，默认 `true`）：是否同步插值 `borderRadius`（防拉伸模式下同步写入 `clip-path` 的 `round` 圆角）。
+  - `options.scale`（`boolean`，默认 `true`）：是否缩放尺寸；设为 `false` 时只做位置平移。
+  - `options.allowDistort`（`boolean`，默认 `false`）：仅在纯装饰色块确实需要非等比拉伸时显式开启；含文字、图片或 `<iframe>` 的容器切勿开启。
   - 返回 `Promise<Animation | void>`。播完即撤掉动画，元素回到自己的样式，之后再设 `transform`、`transform-origin` 不会被盖住。
 - **最小例子**：
   ```js
