@@ -804,7 +804,14 @@ function lintPage() {
     stuck: "首屏有内容停在透明状态（出场动画没触发？）",
     inputZoom: "手机上输入框字号小于 16px（聚焦时 iOS 会自动放大页面）",
     dialogActions: "弹窗的操作按钮不在视口内（要滚动才够得着）",
-    boxedGroups: "用边框分组过多（首屏多块各自加框，或框里又套着几个加框的小块）",
+    boxedGroups: "用边框或静态阴影分组过多（请改用留白或微明度面块分层，避免单屏多块各自加框/投影或框里套框）",
+    aiStatusSlop: "状态用圆点+彩色字或彩色胶囊重复堆砌（请去掉装饰圆点，常规状态改用中性灰文字或极简纯文字，仅保留单一异常告警色）",
+    chunkySliders: "滑条或进度轨道过粗（>6px，请收细至 2–4px 轨道与克制滑块）",
+    heavyDisplayNum: "多处大号指标数字同时加粗（>=24px 且 >=600），建议与标签拉开字重层级，避免满屏粗黑读数",
+    heavyWeightOveruse: "正文与列表字重整体过重（超 35% 非标题/按钮文本用了 >=600 粗体，或超 75% 用了 >=500；请改用 400 正文与 400–500 列表，靠字号与墨色深浅而非满屏加粗拉层级）",
+    mobileChromeBloat: "移动端导航或快捷入口臃肿（固定底导限 ≤5 项，快捷入口避免 2×2 大块堆砌）",
+    decoIconCircles: "彩底小图标圆圈过多（同屏 >=3 处，请去掉装饰性彩底圆壳，直接用克制单色线性图标）",
+    bilingualLeakage: "中文页面混入英文标题或整句（请统一为自然中文，仅保留真实产品/品牌专名）",
   };
   const found = new Map();
   const describe = (el) => {
@@ -1001,24 +1008,66 @@ function lintPage() {
     add("stuck", el);
   }
 
-  // 用边框分组：四边都有可见边框、装着文字的块。首屏由多块各自加框的卡片堆成，或一块卡片里又摆着几个加框的小块。
-  // 输入框、表格、图片和浮层里的边框各有职责，不算；绝对定位的浮起块也不算。
-  const BOX_STACK = 4;
-  const framedInside = "table,dialog,[role='dialog'],[role='alertdialog'],[role='menu'],[role='listbox'],[role='tooltip'],[popover],#oil-mark";
+  // 用边框或静态阴影分组：四边都有可见边框，或带可见静态阴影/伪边框（box-shadow），装着文字的块。
+  // 首屏或同屏由多块各自加框/投影的区块堆成，或一块容器里又摆着几个加框的小块。
+  // 输入框与单控件字段壳、表格、图片、浮层、按钮以及仅画单/双侧的 0px 通栏结构线各有职责，不算；绝对定位的浮起块也不算。
+  const BOX_STACK = 3;
+  const framedInside = "table,[role='grid'],[role='treegrid'],dialog,[role='dialog'],[role='alertdialog'],[role='menu'],[role='listbox'],[role='tooltip'],[popover],#oil-mark";
+  const fieldCtrlSel = "input,select,textarea,[role='textbox'],[role='combobox'],[role='searchbox'],[contenteditable='true']";
   const framed = (el) => {
     const s = css(el);
     if (/absolute|fixed/.test(s.position)) return false;
-    return ["Top", "Right", "Bottom", "Left"].every((side) => parseFloat(s["border" + side + "Width"]) >= 1
-      && !/none|hidden/.test(s["border" + side + "Style"]) && rgba(s["border" + side + "Color"]).a >= 0.15);
+    return ["Top", "Right", "Bottom", "Left"].every((side) => parseFloat(s["border" + side + "Width"]) >= 0.5
+      && !/none|hidden/.test(s["border" + side + "Style"]) && rgba(s["border" + side + "Color"]).a >= 0.08);
   };
-  const boxes = all.filter((el) => el !== document.body && !el.matches("input,select,textarea,img,video,canvas,iframe,picture,hr")
-    && !el.closest(framedInside) && shown(el) && opacity(el) > 0.05 && (el.innerText || "").trim().length > 0 && framed(el));
+  const hasVisibleShadow = (el) => {
+    const s = css(el);
+    if (/absolute|fixed/.test(s.position) || !s.boxShadow || s.boxShadow === "none") return false;
+    return s.boxShadow.split(/,(?![^(]*\))/).some((layer) => {
+      const isInset = /\binset\b/i.test(layer);
+      const colorMatch = layer.match(/(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb|color)\([^)]+\)/);
+      if (!colorMatch || rgba(colorMatch[0]).a < 0.06) return false;
+      const nums = (layer.replace(colorMatch[0], "").match(/-?[\d.]+px/g) || []).map(parseFloat);
+      if (!nums.some((n) => Math.abs(n) >= 0.5)) return false;
+      if (isInset) {
+        const [ox = 0, oy = 0, blur = 0, spread = 0] = nums;
+        if (blur === 0 && spread === 0 && ((ox !== 0) !== (oy !== 0))) return false;
+      }
+      return true;
+    });
+  };
+  const isButton = (el) => el.matches("button,[role='button']") || (el.tagName === "A" && el.getBoundingClientRect().height <= 64);
+  const isFieldWrapper = (el) => {
+    const ctrls = el.querySelectorAll(fieldCtrlSel);
+    if (!ctrls.length) return false;
+    if (el.tagName === "LABEL") return true;
+    const r = el.getBoundingClientRect();
+    return ctrls.length === 1 && r.height <= 88 && !el.querySelector("h1,h2,h3,h4,table,[role='grid']");
+  };
+  const boxes = all.filter((el) => el !== document.body && !el.matches(fieldCtrlSel + ",img,video,canvas,iframe,picture,hr")
+    && !el.closest(framedInside) && !isButton(el) && shown(el) && opacity(el) > 0.05
+    && (framed(el) || hasVisibleShadow(el)) && (el.innerText || "").trim().length > 0 && !isFieldWrapper(el));
   const sized = (el, w, h) => { const r = el.getBoundingClientRect(); return r.width >= w && r.height >= h; };
   const cards = boxes.filter((el) => sized(el, 120, 48));
   const cardSet = new Set(cards);
   const outer = cards.filter((el) => { for (let p = el.parentElement; p; p = p.parentElement) if (cardSet.has(p)) return false; return true; });
   const firstScreen = outer.filter((el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
-  if (firstScreen.length >= BOX_STACK) add("boxedGroups", firstScreen[0], "首屏 " + firstScreen.length + " 块各自加框");
+  const reportStack = (group, scope) => {
+    const hasShadowOnly = group.some((el) => !framed(el));
+    add("boxedGroups", group[0], scope + " " + group.length + (hasShadowOnly ? " 块各自加框或静态阴影" : " 块各自加框"));
+  };
+  if (firstScreen.length >= BOX_STACK) {
+    reportStack(firstScreen, "首屏");
+  } else if (outer.length >= BOX_STACK) {
+    const byTop = outer.map((el) => ({ el, r: el.getBoundingClientRect() })).sort((a, b) => a.r.top - b.r.top);
+    let best = [];
+    for (let i = 0; i < byTop.length; i++) {
+      const bandTop = byTop[i].r.top, bandBottom = bandTop + innerHeight;
+      const band = byTop.filter((item) => item.r.bottom > bandTop && item.r.top < bandBottom).map((item) => item.el);
+      if (band.length > best.length) best = band;
+    }
+    if (best.length >= BOX_STACK) reportStack(best, "同屏");
+  }
   const inner = new Map();
   for (const el of boxes) {
     if (!sized(el, 24, 24)) continue;
@@ -1050,6 +1099,327 @@ function lintPage() {
     for (const button of targets) if (!reachable(button, dialog)) missedActions.add(button);
   }
   for (const button of missedActions) add("dialogActions", button);
+
+  // ---------- 7 条程序替代文字（Code-over-Prose）视觉卫士（连同 boxedGroups 共 8 条） ----------
+  const rgbToHsl = ({ r, g, b }) => {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+    if (max === min) return { h: 0, s: 0, l };
+    const d = max - min;
+    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    const h = (max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60;
+    return { h, s, l };
+  };
+  const isChromatic = (c, minS = 0.22) => {
+    if (!c || c.a < 0.05) return false;
+    const chroma = Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);
+    if (chroma < 24) return false;
+    const { s, l } = rgbToHsl(c);
+    if (l < 0.22 && chroma < 48) return false;
+    return s >= minS && l > 0.08 && l < 0.94;
+  };
+  const isRedHue = (h) => h <= 50 || h >= 340;
+  const isNormalTint = (c, minS = 0.22) => isChromatic(c, minS) && !isRedHue(rgbToHsl(c).h);
+  const maxInBand = (items) => {
+    const byTop = items.map((el) => ({ el, r: el.getBoundingClientRect() })).sort((a, b) => a.r.top - b.r.top);
+    let best = [];
+    for (let i = 0; i < byTop.length; i++) {
+      const top = byTop[i].r.top, bottom = top + innerHeight;
+      const band = byTop.filter((it) => it.r.bottom > top && it.r.top < bottom).map((it) => it.el);
+      if (band.length > best.length) best = band;
+    }
+    return best;
+  };
+
+  // 1) aiStatusSlop：圆点+彩色状态纯文本，以及列表/表格/同屏重复常态彩色词或彩色胶囊、同行副标题重复状态
+  const statusExemptSel = "[role='application'],[class*='leaflet'],[class*='mapboxgl'],[class*='legend'],[class*='chart'],[class*='brand'],.logo,header a,nav a,code,pre,button,[role='button'],a";
+  const isDotPseudo = (ps) => {
+    if (!ps || !ps.content || ps.content === "none" || ps.content === "normal") return false;
+    const raw = ps.content.replace(/^['"]|['"]$/g, "").trim();
+    if (/^[•●·◦]$/.test(raw)) return true;
+    const w = parseFloat(ps.width), h = parseFloat(ps.height);
+    if (!(w >= 4 && w <= 14 && h >= 4 && h <= 14)) return false;
+    const br = parseFloat(ps.borderTopLeftRadius) || 0;
+    return rgba(ps.backgroundColor).a >= 0.2 && (br >= 3 || ps.borderTopLeftRadius.includes("%"));
+  };
+  const isDotNode = (node) => {
+    if (!node || !shown(node)) return false;
+    const r = node.getBoundingClientRect();
+    if (r.width < 4 || r.width > 14 || r.height < 4 || r.height > 14) return false;
+    const t = (node.innerText || "").trim();
+    if (/^[•●·◦]$/.test(t)) return true;
+    if (node.tagName.toLowerCase() === "svg") {
+      const shapes = node.querySelectorAll("circle,ellipse,rect,path,polygon");
+      return shapes.length === 1 && shapes[0].tagName.toLowerCase() === "circle";
+    }
+    if (t.length > 0) return false;
+    const ns = css(node), br = parseFloat(ns.borderTopLeftRadius) || 0;
+    return rgba(ns.backgroundColor).a >= 0.2 && (br >= 3 || ns.borderTopLeftRadius.includes("%"));
+  };
+  const statusWordRe = /^(?:运行中|生效中|正常|在线|使用中|已完成|进行中|赏味|养豆|待处理|已暂停|已启用|已关闭|未开始|异常|故障|警告|超时|失败|成功|active|online|running|healthy|normal|enabled|live|ready|open|pending|paused|inactive|done|completed|failed|error|warning|ok)$/i;
+  const hasTokenMatch = (text, word) => {
+    const t = text.trim();
+    if (!t) return false;
+    if (t === word) return true;
+    return t.split(/[\s·•●|/,:;()\[\]【】、，。]+/).some((part) => part === word);
+  };
+  const redDotItems = [], statusEntries = [], flaggedStatus = new Set();
+  for (const el of all) {
+    if (el === document.body || !shown(el) || opacity(el) <= 0.05) continue;
+    if (el.matches(statusExemptSel) || el.closest(statusExemptSel)) continue;
+    if (el.matches("h1,h2,h3,h4,h5,h6") || textControl(el)) continue;
+    const raw = ownText(el);
+    const full = (el.innerText || "").trim().replace(/\s+/g, " ");
+    if (!raw || full.length < 2 || full.length > 28) continue;
+    const s = css(el), fg = rgba(s.color), bg = rgba(s.backgroundColor);
+    const parentBg = el.parentElement ? rgba(css(el.parentElement).backgroundColor) : { a: 0 };
+    const noPillBg = bg.a < 0.05 && !(parentBg.a >= 0.08 && (el.parentElement.innerText || "").trim() === full);
+    const hasDot = /^[•●·◦]/.test(raw) || isDotPseudo(css(el, "::before"))
+      || isDotNode(el.firstElementChild) || isDotNode(el.previousElementSibling);
+    if (hasDot && noPillBg && isChromatic(fg, 0.22)) {
+      if (isRedHue(rgbToHsl(fg).h)) { redDotItems.push(el); }
+      else { add("aiStatusSlop", el, "圆点+彩色状态字"); flaggedStatus.add(el); }
+      continue;
+    }
+    const clean = full.replace(/^[•●·◦]\s*/, "").trim();
+    const isNumericOrMetric = /^[\d\s+\-−–—~.,:/%°$¥€£₩₹▲▼↑↓△▽年月日时分秒天周月]+$/.test(clean)
+      || /^(?:[A-Z]{3}|[$¥€£₩₹])\s*[\d,.]+(?:\s*\/\s*[A-Za-z\u4e00-\u9fa5]{1,4})?$/i.test(clean)
+      || /^[\d,.]+\s*(?:[A-Z]{3}|[元块天周月年次项条个%]|\/[A-Za-z\u4e00-\u9fa5]{1,4})$/i.test(clean);
+    if (clean.length < 2 || clean.length > 16 || isNumericOrMetric) continue;
+    const br = parseFloat(s.borderTopLeftRadius) || 0;
+    const isColorPill = bg.a >= 0.08 && (br >= 3 || s.borderTopLeftRadius.includes("%")) && isNormalTint(bg, 0.18);
+    const isColorText = isNormalTint(fg, 0.22);
+    const isStatusLike = hasDot || isColorPill || statusWordRe.test(clean);
+    if ((isColorPill || isColorText) && isStatusLike) {
+      const row = el.closest("tr,li,[role='row'],[role='listitem'],[class~='row'],[class*='-row'],[class*='row-'],[class*='item']");
+      const list = row ? (row.closest("tbody,table,ul,ol,[role='list'],[role='grid']") || row.parentElement) : null;
+      statusEntries.push({ el, clean, isColorPill, row, list });
+    }
+  }
+  if (redDotItems.length >= 2) for (const el of redDotItems) add("aiStatusSlop", el, "重复圆点+红字");
+  // 分支 2a：同列表项内副标题与状态列重复出现同一状态词
+  const rowReported = new Set();
+  for (const item of statusEntries) {
+    if (!item.row || rowReported.has(item.row) || item.clean.length < 2 || item.clean.length > 10) continue;
+    const rowOthers = [...item.row.querySelectorAll("*")].filter((n) => n !== item.el && !n.contains(item.el) && !item.el.contains(n) && shown(n) && hasTokenMatch(ownText(n), item.clean));
+    if (rowOthers.length) { add("aiStatusSlop", item.el, "同行副标题重复状态「" + item.clean + "」"); rowReported.add(item.row); flaggedStatus.add(item.el); }
+  }
+  // 分支 2b：同一列表/表格内多行出现非红色常态彩色状态词，或同屏重复相同彩色状态词/彩色胶囊 >= 2 处
+  const byList = new Map(), byWord = new Map(), pills = [];
+  for (const item of statusEntries) {
+    if (item.list && item.row) {
+      if (!byList.has(item.list)) byList.set(item.list, new Map());
+      if (!byList.get(item.list).has(item.row)) byList.get(item.list).set(item.row, item.el);
+    }
+    if (!byWord.has(item.clean)) byWord.set(item.clean, []);
+    byWord.get(item.clean).push(item.el);
+    if (item.isColorPill) pills.push(item.el);
+  }
+  for (const [, rowMap] of byList) {
+    const els = [...rowMap.values()];
+    if (els.length >= 2 && !els.some((el) => flaggedStatus.has(el))) {
+      add("aiStatusSlop", els[0], "列表重复彩色状态 " + els.length + " 行");
+      els.forEach((el) => flaggedStatus.add(el));
+    }
+  }
+  for (const [word, els] of byWord) {
+    if (els.length < 2) continue;
+    const band = maxInBand(els);
+    if (band.length >= 2 && !band.some((el) => flaggedStatus.has(el))) {
+      add("aiStatusSlop", band[0], "同屏重复彩色状态「" + word + "」" + band.length + " 处");
+      band.forEach((el) => flaggedStatus.add(el));
+    }
+  }
+  if (pills.length >= 2) {
+    const band = maxInBand(pills);
+    if (band.length >= 2 && !band.some((el) => flaggedStatus.has(el))) {
+      add("aiStatusSlop", band[0], "同屏重复彩色胶囊 " + band.length + " 处");
+    }
+  }
+
+  // 2) chunkySliders：滑条与线性进度条轨道 > 6px
+  const isSliderExempt = (el, r) => {
+    if (Math.abs(r.width - r.height) <= 8) return true; // 圆形进度环
+    if (el.querySelector("svg circle")) return true;
+    const kids = [...el.children].filter(shown);
+    if (kids.length >= 4 && kids.every((k) => k.getBoundingClientRect().width <= 16)) return true; // 音频频谱多柱
+    if (r.height >= 40 && (el.querySelector("img,canvas,[class*='clip'],[class*='thumb']") || kids.length >= 3)) return true; // 视频时间轴
+    return false;
+  };
+  for (const el of all) {
+    if (!shown(el) || opacity(el) <= 0.05) continue;
+    const r = el.getBoundingClientRect(), s = css(el);
+    if (el.tagName === "INPUT" && el.type === "range") {
+      if (r.width < 40) continue;
+      const hasBg = rgba(s.backgroundColor).a >= 0.05 || s.backgroundImage !== "none";
+      const isCustom = s.appearance === "none" || s.webkitAppearance === "none";
+      if (!isCustom || !hasBg) continue;
+      if (r.height > 6) add("chunkySliders", el, Math.round(r.height) + "px 轨道");
+    } else if (el.matches("[role='slider']")) {
+      if (r.width < 60 || isSliderExempt(el, r)) continue;
+      const tracks = [...el.querySelectorAll("*")].filter((c) => {
+        if (!shown(c)) return false;
+        const cr = c.getBoundingClientRect(), cs = css(c);
+        return cr.width >= 60 && cr.width >= r.width * 0.5 && cr.height > 6 && cr.height < 40
+          && (rgba(cs.backgroundColor).a >= 0.05 || cs.backgroundImage !== "none");
+      });
+      if (tracks.length) add("chunkySliders", el, Math.round(tracks[0].getBoundingClientRect().height) + "px 轨道");
+      else if (r.height > 6 && r.height < 40 && (rgba(s.backgroundColor).a >= 0.05 || s.backgroundImage !== "none")) {
+        add("chunkySliders", el, Math.round(r.height) + "px 轨道");
+      }
+    } else if (el.matches("progress,[role='progressbar']")) {
+      if (r.width >= 60 && r.height > 6 && !isSliderExempt(el, r)) add("chunkySliders", el, Math.round(r.height) + "px 进度条");
+    }
+  }
+
+  // 3) heavyDisplayNum：同视口带宽内 >= 3 个并列纯指标数字同时 >= 24px 且 font-weight >= 600
+  const metricNumRe = /^[+\-~$¥€£₩]?\s*\d[\d,.:/%+\-\s]*([a-zA-Z]{1,4}|小时|分钟|[天分秒次个元万亿倍%°℃])?$/u;
+  const displayNumCandidates = [];
+  for (const el of texts) {
+    if (textControl(el) || opacity(el) <= 0.05) continue;
+    if (el.closest("h1,h2,h3,button,[role='button'],header a,nav a,.logo,[class*='brand']")) continue;
+    const s = css(el), size = parseFloat(s.fontSize), weight = parseInt(s.fontWeight, 10);
+    if (!(size >= 24 && weight >= 600)) continue;
+    const txt = (el.innerText || "").trim().replace(/\s+/g, " ");
+    if (!txt || txt.length > 20 || !/\d/.test(txt) || !metricNumRe.test(txt)) continue;
+    if ([...el.children].some((c) => (c.innerText || "").trim().replace(/\s+/g, " ") === txt)) continue;
+    displayNumCandidates.push({ el, size, weight });
+  }
+  if (displayNumCandidates.length >= 3) {
+    const bandEls = maxInBand(displayNumCandidates.map((c) => c.el));
+    if (bandEls.length >= 3) {
+      const bandSet = new Set(bandEls);
+      for (const item of displayNumCandidates) {
+        if (bandSet.has(item.el)) add("heavyDisplayNum", item.el, Math.round(item.size) + "px / weight " + item.weight);
+      }
+    }
+  }
+
+  // 3b) heavyWeightOveruse：全屏非标题/非按钮正文与列表字重泛滥（按字符数加权：>=35% 用 >=600，或 >=75% 用 >=500）
+  const isBtnLink = (el) => {
+    const a = el.closest("a");
+    if (!a) return false;
+    if (a.matches("[class*='btn'],[class*='button'],[class*='cta']")) return true;
+    return rgba(css(a).backgroundColor).a >= 0.08 && !a.closest("p,li,td");
+  };
+  const weightEls = [];
+  let totalChars = 0, heavyChars = 0, mediumPlusChars = 0;
+  for (const el of texts) {
+    if (textControl(el) || opacity(el) <= 0.05) continue;
+    if (el.closest("h1,h2,h3,h4,h5,h6,dt,legend,summary,button,[role='button'],th,header a,nav a,.logo,[class*='brand']")) continue;
+    if (isBtnLink(el)) continue;
+    const txt = ownText(el).replace(/\s+/g, " ").trim();
+    if (!txt) continue;
+    const weight = parseInt(css(el).fontWeight, 10);
+    if (!Number.isFinite(weight)) continue;
+    const chars = txt.length;
+    weightEls.push({ el, weight, chars });
+    totalChars += chars;
+    if (weight >= 600) heavyChars += chars;
+    if (weight >= 500) mediumPlusChars += chars;
+  }
+  if (weightEls.length >= 8 && totalChars > 0) {
+    const heavyRatio = heavyChars / totalChars;
+    const medRatio = mediumPlusChars / totalChars;
+    if (heavyRatio >= 0.35) {
+      const first = weightEls.find((item) => item.weight >= 600);
+      add("heavyWeightOveruse", first.el, Math.round(heavyRatio * 100) + "% 文本 >=600（" + heavyChars + "/" + totalChars + " 字）");
+    } else if (medRatio >= 0.75) {
+      const first = weightEls.find((item) => item.weight >= 500);
+      add("heavyWeightOveruse", first.el, Math.round(medRatio * 100) + "% 文本 >=500（" + mediumPlusChars + "/" + totalChars + " 字）");
+    }
+  }
+
+  // 4) mobileChromeBloat：仅在 <= 480px 窄视口检测固定底导 > 5、2×2 肥胖快捷卡
+  if (innerWidth <= 480) {
+    for (const el of document.querySelectorAll("nav,[role='tablist'],[role='navigation'],footer")) {
+      if (!shown(el) || opacity(el) <= 0.05) continue;
+      const r = el.getBoundingClientRect(), s = css(el);
+      const isBottomBar = /fixed|sticky/.test(s.position) && r.bottom >= innerHeight - 32 && r.top >= innerHeight - 140;
+      if (!isBottomBar) continue;
+      const items = [...el.querySelectorAll("a,button,[role='tab'],[role='button']")].filter((i) => shown(i) && opacity(i) > 0.05);
+      if (items.length > 5) add("mobileChromeBloat", el, "底导 " + items.length + " 项");
+    }
+    for (const el of all) {
+      if (el === document.body || !shown(el) || opacity(el) <= 0.05) continue;
+      const kids = [...el.children].filter((c) => shown(c) && opacity(c) > 0.05);
+      if (kids.length !== 4 || !kids.every((k) => k.matches("a,button,[role='button']"))) continue;
+      const rects = kids.map((k) => k.getBoundingClientRect());
+      const twoByTwo = Math.abs(rects[0].top - rects[1].top) < 16 && Math.abs(rects[2].top - rects[3].top) < 16
+        && rects[2].top >= rects[0].bottom - 4 && rects.every((kr) => kr.width >= 130 && kr.height >= 72);
+      if (!twoByTwo) continue;
+      const hasBigImg = kids.some((k) => [...k.querySelectorAll("img")].some((img) => {
+        const ir = img.getBoundingClientRect(); return ir.height >= 120 || (ir.width >= 120 && ir.height >= 100);
+      }));
+      if (hasBigImg) continue;
+      const isQuickCard = kids.every((k) => {
+        const hasIcon = Boolean(k.querySelector("svg,img,i,[class*='icon']"));
+        const lines = (k.innerText || "").trim().split(/\n+/).map((x) => x.trim()).filter(Boolean);
+        return hasIcon && (lines.length >= 2 || k.querySelectorAll("p,span,div,small,strong,h3,h4").length >= 2);
+      });
+      if (isQuickCard) add("mobileChromeBloat", el, "2×2 肥胖快捷卡");
+    }
+  }
+
+  // 5) decoIconCircles：同屏 >= 3 个 20–56px 彩底圆角装饰图标壳（仅统计无文字且含 svg/i 的图标壳）
+  const decoCircles = [];
+  for (const el of all) {
+    if (el === document.body || !shown(el) || opacity(el) <= 0.05) continue;
+    if (el.matches("button,[role='button'],a,[class*='avatar'],.logo,[class*='brand']")) continue;
+    if (el.closest("header a,nav a,.logo,[class*='brand'],[class*='avatar']")) continue;
+    if (el.querySelector("img")) continue;
+    const s = css(el);
+    if (s.position === "fixed") continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 20 || r.width > 56 || r.height < 20 || r.height > 56) continue;
+    if (Math.max(r.width, r.height) / Math.min(r.width, r.height) > 1.35) continue;
+    const br = parseFloat(s.borderTopLeftRadius) || 0;
+    if (br < 8 && !s.borderTopLeftRadius.includes("%")) continue;
+    const bg = rgba(s.backgroundColor);
+    if (bg.a < 0.08) continue;
+    const { s: sat, l: lit } = rgbToHsl(bg);
+    if (sat < 0.18 || lit <= 0.05 || lit >= 0.97) continue;
+    const txt = (el.innerText || "").trim();
+    if (txt.length > 0 || !el.querySelector("svg,i")) continue;
+    decoCircles.push(el);
+  }
+  const decoSet = new Set(decoCircles);
+  const outerDeco = decoCircles.filter((el) => { for (let p = el.parentElement; p; p = p.parentElement) if (decoSet.has(p)) return false; return true; });
+  if (outerDeco.length >= 3) {
+    const band = maxInBand(outerDeco);
+    if (band.length >= 3) add("decoIconCircles", band[0], "同屏 " + band.length + " 处彩底图标圆壳");
+  }
+
+  // 6) bilingualLeakage：中文页（lang=zh* 且中文词占比 > 30%）正文混入 >= 4 连续英文词且含 >= 2 个常见英文虚词（放行 h1–h6、nav、全大写与专名串）
+  const docLang = (document.documentElement.getAttribute("lang") || "").toLowerCase();
+  if (docLang.startsWith("zh")) {
+    const bodyText = document.body.innerText || "";
+    const zhCount = (bodyText.match(/[\u4e00-\u9fff]/g) || []).length;
+    const enWords = (bodyText.match(/[A-Za-z]+/g) || []).length;
+    if (zhCount >= 10 && zhCount / (zhCount + enWords) > 0.3) {
+      const enSentenceRe = /\b[A-Za-z]+(?:['’-][A-Za-z]+)?(?:\s+[A-Za-z]+(?:['’-][A-Za-z]+)?){3,}\b/;
+      const funcWordRe = /^(?:the|and|of|to|for|with|is|are|your|in|a|an|our|from|that|this)$/i;
+      const textWithoutCode = (node) => {
+        let out = "";
+        for (const ch of node.childNodes) {
+          if (ch.nodeType === 3) out += ch.textContent;
+          else if (ch.nodeType === 1 && !ch.matches("code,pre,script,style,svg")) out += " " + textWithoutCode(ch);
+        }
+        return out.replace(/\s+/g, " ").trim();
+      };
+      for (const el of document.querySelectorAll("p,blockquote,figcaption")) {
+        if (!shown(el) || opacity(el) <= 0.05 || el.closest("h1,h2,h3,h4,h5,h6,nav,code,pre,[aria-hidden='true'],#oil-mark")) continue;
+        const m = textWithoutCode(el).match(enSentenceRe);
+        if (!m) continue;
+        const seg = m[0];
+        if (/^[A-Z0-9\s'’-]+$/.test(seg)) continue;
+        const words = seg.split(/\s+/);
+        if (words.every((w) => /^[A-Z]/.test(w))) continue;
+        const funcCount = words.filter((w) => funcWordRe.test(w)).length;
+        if (funcCount >= 2) add("bilingualLeakage", el, seg.slice(0, 32));
+      }
+    }
+  }
 
   return [...found.values()];
 }
