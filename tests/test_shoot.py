@@ -1338,10 +1338,11 @@ nav a.active::before{content:"";position:absolute;left:0;top:4px;width:3px;heigh
         self.shoot(output, "--size", "1280x800")
         self.assertEqual(json.loads((output / "report.json").read_text(encoding="utf-8"))[0]["lint"], [])
 
-    def lint_fixture(self, markup, style='', size='1000x900'):
-        self.page.write_text('''<!doctype html><html><head><meta charset="utf-8">
+    def lint_fixture(self, markup, style='', size='1000x900', lang=''):
+        lang_attr = f' lang="{lang}"' if lang else ''
+        self.page.write_text(f'''<!doctype html><html{lang_attr}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><style>
-body{margin:0;padding:24px;background:white;color:#111;font:16px/1.6 sans-serif}
+body{{margin:0;padding:24px;background:white;color:#111;font:16px/1.6 sans-serif}}
 ''' + style + '</style></head><body>' + markup + '</body></html>', encoding='utf-8')
         output = self.folder / 'lint-fixture'
         self.shoot(output, '--size', size)
@@ -1602,12 +1603,365 @@ table{border-collapse:collapse}td{border:1px solid #999;padding:8px;width:140px;
         notes = ' '.join(hints['boxedGroups']['examples'])
         self.assertIn('首屏 4 块各自加框', notes)
         self.assertIn('框里又有 3 个加框的块', notes)
-        # Grouped by spacing and tint, fields inside one card, a bordered table and a floating panel are spared.
+        # Grouped by spacing and tint, fields inside one card, a bordered table, a floating panel, and a 0px Swiss hairline grid are spared.
         hints = self.lint_fixture("""
 <section class="plain">Saved so far</section><section class="plain">This week</section><section class="plain">Recent</section>
 <form class="card">Contact<input value="Name"><textarea>Note</textarea></form>
 <section class="card">Ledger<table><tr><td>Week 1</td><td>10</td></tr><tr><td>Week 2</td><td>20</td></tr></table></section>
+<div style="border-top:1px solid #d5d8ca;border-right:1px solid #d5d8ca;padding:12px;width:240px;min-height:60px">Swiss row A</div>
+<div style="border-top:1px solid #d5d8ca;border-right:1px solid #d5d8ca;padding:12px;width:240px;min-height:60px">Swiss row B</div>
+<div style="border-top:1px solid #d5d8ca;padding:12px;width:240px;min-height:60px">Swiss row C</div>
 <div class="float">Floating summary</div>""", style, size='1000x900')
+        self.assertEqual(hints, {})
+        # A 3-card bordered row (even with light rgba borders) is flagged under Surfaces over Borders.
+        hints = self.lint_fixture("""
+<section style="border:1px solid rgba(0,0,0,0.09);padding:12px;width:280px;min-height:60px">Metric A</section>
+<section style="border:1px solid rgba(0,0,0,0.09);padding:12px;width:280px;min-height:60px">Metric B</section>
+<section style="border:1px solid rgba(0,0,0,0.09);padding:12px;width:280px;min-height:60px">Metric C</section>""", style, size='1000x900')
+        self.assertEqual(set(hints), {'boxedGroups'})
+        self.assertIn('首屏 3 块各自加框', ' '.join(hints['boxedGroups']['examples']))
+        # Static shadow-boxed cards and faux-border ring shadows (0 0 0 1px) are flagged; floating panels, buttons, and a single hero control glow are spared.
+        hints = self.lint_fixture("""
+<section style="box-shadow:0 4px 16px rgba(0,0,0,0.08);padding:12px;width:280px;min-height:60px">Shadow A</section>
+<section style="box-shadow:0 4px 16px rgba(0,0,0,0.08);padding:12px;width:280px;min-height:60px">Shadow B</section>
+<section style="box-shadow:0 0 0 1px rgba(0,0,0,0.10);padding:12px;width:280px;min-height:60px">Ring C</section>""", style, size='1000x900')
+        self.assertEqual(set(hints), {'boxedGroups'})
+        self.assertIn('首屏 3 块各自加框或静态阴影', ' '.join(hints['boxedGroups']['examples']))
+        hints = self.lint_fixture("""
+<div style="box-shadow:0 12px 36px rgba(255,190,90,0.18);width:220px;height:220px;border-radius:50%;padding:24px">72%</div>
+<button style="box-shadow:0 2px 8px rgba(0,0,0,0.12);width:160px;height:52px">Action 1</button>
+<button style="box-shadow:0 2px 8px rgba(0,0,0,0.12);width:160px;height:52px">Action 2</button>
+<button style="box-shadow:0 2px 8px rgba(0,0,0,0.12);width:160px;height:52px">Action 3</button>
+<div class="float" style="box-shadow:0 8px 24px rgba(0,0,0,0.15)">Floating menu</div>""", style, size='1000x900')
+        self.assertEqual(hints, {})
+        # Compact single-control form field wrappers, ARIA textboxes/comboboxes, and ARIA grids are spared.
+        hints = self.lint_fixture("""
+<label style="display:flex;align-items:center;gap:8px;border:1px solid #d5d8ca;width:280px;height:52px;padding:0 12px">Email<input value="a@b.c"></label>
+<div style="display:flex;align-items:center;gap:8px;border:1px solid #d5d8ca;width:280px;height:52px;padding:0 12px"><span>https://</span><input value="example.com"></div>
+<div role="combobox" style="border:1px solid #d5d8ca;width:280px;height:52px;padding:12px">Tokyo</div>
+<div role="grid"><div style="border:1px solid #d5d8ca;width:200px;height:52px;padding:12px">Grid cell 1</div><div style="border:1px solid #d5d8ca;width:200px;height:52px;padding:12px">Grid cell 2</div><div style="border:1px solid #d5d8ca;width:200px;height:52px;padding:12px">Grid cell 3</div></div>""", style, size='1000x900')
+        self.assertEqual(hints, {})
+        # Below-the-fold boxed clusters on multi-screen pages and 0.5px ring shadows are flagged.
+        hints = self.lint_fixture("""
+<section style="height:1050px">Clean unboxed hero</section>
+<section style="box-shadow:0 0 0 0.5px rgba(0,0,0,0.15);padding:12px;width:280px;min-height:60px">Section A</section>
+<section style="border:1px solid rgba(0,0,0,0.12);padding:12px;width:280px;min-height:60px">Section B</section>
+<section style="border:1px solid rgba(0,0,0,0.12);padding:12px;width:280px;min-height:60px">Section C</section>""", style, size='1000x900')
+        self.assertEqual(set(hints), {'boxedGroups'})
+        self.assertIn('同屏 3 块各自加框或静态阴影', ' '.join(hints['boxedGroups']['examples']))
+
+    def test_lint_ai_status_slop_flags_dot_text_repeated_status_and_spares_exemptions(self):
+        style = """
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#15803d;margin-right:6px}
+.pseudo-dot{color:#0369a1;display:inline-flex;align-items:center;gap:6px}
+.pseudo-dot::before{content:"";width:7px;height:7px;border-radius:50%;background:#0369a1}
+.pill{display:inline-block;padding:3px 10px;border-radius:999px;background:#dcfce7;color:#166534;font-size:13px}
+"""
+        # Positive 1: leading bullet + green text, dot span + green text, pseudo dot + amber text.
+        hints = self.lint_fixture("""
+<span id="bullet" style="color:#15803d">• 赏味第 11 天</span>
+<span id="child-dot" style="color:#15803d"><span class="dot"></span>运行中</span>
+<span id="pseudo" class="pseudo-dot">养豆第 4 天</span>""", style)
+        self.assertEqual(set(hints), {'aiStatusSlop'})
+        self.assertEqual(hints['aiStatusSlop']['count'], 3)
+        # Positive 2: repeated colored status pills in a table and duplicate status word in row subtitle.
+        hints = self.lint_fixture("""
+<table><tbody>
+  <tr><td>Cursor Pro<div>开发工具 · 运行中</div></td><td><span class="pill">运行中</span></td></tr>
+  <tr><td>Linear<div>项目管理</div></td><td><span class="pill">运行中</span></td></tr>
+  <tr><td>Figma<div>设计协作</div></td><td><span class="pill">运行中</span></td></tr>
+</tbody></table>""", style)
+        self.assertEqual(set(hints), {'aiStatusSlop'})
+        # Negative: single red form alert, leaflet map marker, chart legend, neutral gray dot, logo, button.
+        hints = self.lint_fixture("""
+<header><a class="logo" href="#" style="color:#15803d">• Brand</a></header>
+<p style="color:#b91c1c">• 请输入有效邮箱</p>
+<div class="leaflet-container"><span style="color:#15803d">• 营地坐标</span></div>
+<div class="chart-legend"><span style="color:#15803d">• 收入</span><span style="color:#b45309">• 支出</span></div>
+        <span style="color:#555">• 已归档</span>
+        <button style="background:white;color:#14532d;font-size:15px">• 立即运行</button>""", style)
+        self.assertEqual(hints, {})
+        self.assertEqual(self.lint_fixture('<p style="color:#b45309">• 即将到期</p>'), {})
+        # Negative 2: dark slate/gray neutral inks (#111827, #0F172A) repeated across rows and same-row currency columns (¥68 / 月) are spared.
+        hints = self.lint_fixture("""
+<table><tbody>
+  <tr><td>Notion</td><td style="color:#111827">使用中</td><td style="color:#15803d">¥68 / 月</td><td style="color:#15803d">¥68 / 月</td></tr>
+  <tr><td>Linear</td><td style="color:#0F172A">使用中</td><td style="color:#0F172A">¥68.00</td><td style="color:#0F172A">¥68.00</td></tr>
+  <tr><td>Figma</td><td style="color:#111827">使用中</td><td style="color:#0F172A">¥98 / 月</td><td style="color:#0F172A">¥98 / 月</td></tr>
+</tbody></table>""", style)
+        self.assertEqual(hints, {})
+
+    def test_lint_chunky_sliders_flags_thick_tracks_and_spares_thin_rings_and_waveforms(self):
+        style = """
+.thick-range{width:220px;height:10px;-webkit-appearance:none;appearance:none;background:#cbd5e1;border-radius:999px}
+.thin-range{width:220px;-webkit-appearance:none;appearance:none;background:transparent}
+.thin-range::-webkit-slider-runnable-track{height:3px;background:#cbd5e1;border-radius:999px}
+.aria-thick{width:220px;height:20px;display:flex;align-items:center}
+.aria-thick .track{width:100%;height:12px;background:#94a3b8}
+.aria-thin{width:220px;height:20px;display:flex;align-items:center}
+.aria-thin .track{width:100%;height:3px;background:#94a3b8}
+"""
+        hints = self.lint_fixture("""
+<input id="r1" type="range" class="thick-range">
+<div id="s1" role="slider" class="aria-thick"><div class="track"></div></div>
+<progress id="p1" value="50" max="100" style="width:200px;height:10px"></progress>""", style)
+        self.assertEqual(set(hints), {'chunkySliders'})
+        self.assertEqual(hints['chunkySliders']['count'], 3)
+        # Negative: 3px track, circular SVG progress ring, audio waveform spectrum, video timeline.
+        hints = self.lint_fixture("""
+<input type="range" class="thin-range">
+<div role="slider" class="aria-thin"><div class="track"></div></div>
+<div role="progressbar" style="width:120px;height:120px"><svg width="120" height="120"><circle cx="60" cy="60" r="50" fill="none" stroke="#111" stroke-width="4"/></svg></div>
+<div role="progressbar" style="display:flex;gap:4px;width:160px;height:36px">
+  <span style="width:6px;height:12px;background:#111"></span><span style="width:6px;height:24px;background:#111"></span>
+  <span style="width:6px;height:18px;background:#111"></span><span style="width:6px;height:30px;background:#111"></span>
+  <span style="width:6px;height:14px;background:#111"></span>
+</div>
+<div role="slider" style="width:320px;height:56px;display:flex;gap:4px">
+  <div class="clip" style="width:90px;height:48px;background:#ddd"></div>
+  <div class="clip" style="width:90px;height:48px;background:#ddd"></div>
+  <div class="clip" style="width:90px;height:48px;background:#ddd"></div>
+</div>""", style)
+        self.assertEqual(hints, {})
+
+    def test_lint_heavy_display_num_flags_bold_metrics_and_spares_light_and_headings(self):
+        hints = self.lint_fixture("""
+<div id="m1" style="font-size:48px;font-weight:700">72%</div>
+<div id="m2" style="font-size:28px;font-weight:600">¥3,230</div>
+<div id="m3" style="font-size:24px;font-weight:600">11天</div>""")
+        self.assertEqual(set(hints), {'heavyDisplayNum'})
+        self.assertEqual(hints['heavyDisplayNum']['count'], 3)
+        hints = self.lint_fixture("""
+<header><a class="logo" href="#" style="font-size:40px;font-weight:700">360</a></header>
+<div style="font-size:48px;font-weight:300">72%</div>
+<div style="font-size:28px;font-weight:400">¥3,230</div>
+<h1 style="font-size:48px;font-weight:500">3 分钟打造官网</h1>
+<h2 style="font-size:44px;font-weight:600">Build 10x Faster</h2>
+<div style="font-size:24px;font-weight:400">72%</div>
+<button style="font-size:40px;font-weight:700">99</button>""")
+        self.assertEqual(hints, {})
+
+    def test_lint_heavy_weight_overuse_flags_dense_bold_and_spares_poster_headings_and_clean_hierarchy(self):
+        # Positive 1: >= 35% of visible non-heading/non-button text (by char count) use font-weight >= 600.
+        dense_bold = """
+<ul style="list-style:none;padding:0;margin:0">
+  <li style="font-size:15px;font-weight:600">咖啡豆入库登记与批次核验</li>
+  <li style="font-size:15px;font-weight:600">烘焙日期核对与风味曲线归档</li>
+  <li style="font-size:15px;font-weight:600">手冲水温校准与萃取参数记录</li>
+  <li style="font-size:15px;font-weight:600">余量提醒设置与自动补货规则</li>
+  <li style="font-size:15px;font-weight:400">埃塞俄比亚 耶加雪菲</li>
+  <li style="font-size:15px;font-weight:400">水洗处理 浅度烘焙</li>
+  <li style="font-size:15px;font-weight:400">风味：柑橘与白花</li>
+  <li style="font-size:15px;font-weight:400">建议研磨度中细</li>
+  <li style="font-size:15px;font-weight:400">粉水比 1:15</li>
+  <li style="font-size:15px;font-weight:400">总萃取时间 2 分 10 秒</li>
+</ul>"""
+        hints = self.lint_fixture(dense_bold)
+        self.assertEqual(set(hints), {'heavyWeightOveruse'})
+
+        # Negative: bold poster H1/H2 + clean 400 body + 300 large metric + 600 button/CTA/th/logo.
+        clean = """
+<header>
+  <a class="logo" href="#" style="font-size:24px;font-weight:700">溪流账本</a>
+  <a href="#" style="font-size:14px;font-weight:600">概览</a>
+</header>
+<h1 style="font-size:36px;font-weight:700">本月收支概览</h1>
+<h2 style="font-size:24px;font-weight:600">核心指标</h2>
+<div style="font-size:36px;font-weight:300">¥31,216</div>
+<table>
+  <thead><tr><th style="font-size:13px;font-weight:600">类目</th><th style="font-size:13px;font-weight:600">金额</th></tr></thead>
+  <tbody>
+    <tr><td style="font-size:14px;font-weight:400">日常餐饮</td><td style="font-size:14px;font-weight:400">¥784</td></tr>
+    <tr><td style="font-size:14px;font-weight:400">交通出行</td><td style="font-size:14px;font-weight:400">¥320</td></tr>
+    <tr><td style="font-size:14px;font-weight:400">咖啡豆仓</td><td style="font-size:14px;font-weight:400">¥180</td></tr>
+    <tr><td style="font-size:14px;font-weight:400">图书订阅</td><td style="font-size:14px;font-weight:400">¥96</td></tr>
+  </tbody>
+</table>
+<button style="font-size:14px;font-weight:600">记一笔</button>
+<a class="btn" href="#" style="font-size:14px;font-weight:600;background:#141413;color:#fff">导出报表</a>"""
+        self.assertEqual(self.lint_fixture(clean), {})
+
+        # Negative 2: 60% Medium (500) is spared (< 75% threshold) for crisp Medium sans-serif UIs.
+        medium_ok = """
+<ul style="list-style:none;padding:0;margin:0">
+  <li style="font-size:15px;font-weight:500">工作区概览</li>
+  <li style="font-size:15px;font-weight:500">最近运行</li>
+  <li style="font-size:15px;font-weight:500">成员权限</li>
+  <li style="font-size:15px;font-weight:500">审计日志</li>
+  <li style="font-size:15px;font-weight:500">密钥管理</li>
+  <li style="font-size:15px;font-weight:500">计费明细</li>
+  <li style="font-size:15px;font-weight:400">2 分钟前同步</li>
+  <li style="font-size:15px;font-weight:400">东京节点在线</li>
+  <li style="font-size:15px;font-weight:400">3 名成员活跃</li>
+  <li style="font-size:15px;font-weight:400">本月配额充足</li>
+</ul>"""
+        self.assertEqual(self.lint_fixture(medium_ok), {})
+
+        # Positive 2: >= 75% Medium (500) by char count is flagged.
+        medium_overuse = """
+<ul style="list-style:none;padding:0;margin:0">
+  <li style="font-size:15px;font-weight:500">工作区概览与团队动态</li>
+  <li style="font-size:15px;font-weight:500">最近运行记录与耗时</li>
+  <li style="font-size:15px;font-weight:500">成员权限与角色分组</li>
+  <li style="font-size:15px;font-weight:500">审计日志与操作追踪</li>
+  <li style="font-size:15px;font-weight:500">密钥管理与轮换策略</li>
+  <li style="font-size:15px;font-weight:500">计费明细与用量统计</li>
+  <li style="font-size:15px;font-weight:500">Webhook 事件订阅</li>
+  <li style="font-size:15px;font-weight:500">环境变量与部署配置</li>
+  <li style="font-size:15px;font-weight:400">已同步</li>
+  <li style="font-size:15px;font-weight:400">节点在线</li>
+</ul>"""
+        self.assertEqual(set(self.lint_fixture(medium_overuse)), {'heavyWeightOveruse'})
+
+    def test_lint_mobile_chrome_bloat_flags_nav_header_and_quick_grid_on_phone_only(self):
+        style = """
+body{padding:0}
+header.tall{height:112px;padding:12px 16px;box-sizing:border-box}
+header.tall .row{height:36px;display:flex;align-items:center}
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}
+.qcard{height:90px;padding:12px;background:#f4f4f5;box-sizing:border-box}
+nav.bnav{position:fixed;left:0;right:0;bottom:0;height:60px;display:flex;justify-content:space-around;align-items:center;background:#fff}
+"""
+        bloated = """
+<div class="quick">
+  <a class="qcard" href="#"><svg width="18" height="18"><rect width="18" height="18"/></svg><div>场景一</div><div>柔光</div></a>
+  <a class="qcard" href="#"><svg width="18" height="18"><rect width="18" height="18"/></svg><div>场景二</div><div>暖光</div></a>
+  <a class="qcard" href="#"><svg width="18" height="18"><rect width="18" height="18"/></svg><div>场景三</div><div>夜灯</div></a>
+  <a class="qcard" href="#"><svg width="18" height="18"><rect width="18" height="18"/></svg><div>场景四</div><div>阅读</div></a>
+</div>
+<nav class="bnav"><a href="#">首页</a><a href="#">探索</a><a href="#">清单</a><a href="#">消息</a><a href="#">发现</a><a href="#">我的</a></nav>"""
+        hints = self.lint_fixture(bloated, style, size='390x844')
+        self.assertEqual(set(hints), {'mobileChromeBloat'})
+        self.assertEqual(hints['mobileChromeBloat']['count'], 2)
+        # Desktop viewport must not trigger mobileChromeBloat.
+        self.assertNotIn('mobileChromeBloat', self.lint_fixture(bloated, style, size='1280x800'))
+        # Clean mobile chrome + 2-column product feed with large images must be spared.
+        img = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22180%22 height=%22160%22%3E%3Crect width=%22180%22 height=%22160%22 fill=%22%23ddd%22/%3E%3C/svg%3E'
+        clean = f"""
+<header style="height:52px;display:flex;align-items:center;padding:0 16px"><span>慢冲</span></header>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px">
+  <div>A</div><div>B</div><div>C</div><div>D</div>
+</div>
+<div class="quick">
+  <div style="height:220px"><img src="{img}" style="width:160px;height:160px;display:block"><div>商品一</div><div>¥120</div></div>
+  <div style="height:220px"><img src="{img}" style="width:160px;height:160px;display:block"><div>商品二</div><div>¥160</div></div>
+  <div style="height:220px"><img src="{img}" style="width:160px;height:160px;display:block"><div>商品三</div><div>¥190</div></div>
+  <div style="height:220px"><img src="{img}" style="width:160px;height:160px;display:block"><div>商品四</div><div>¥220</div></div>
+</div>
+<nav class="bnav"><a href="#">冲煮</a><a href="#">豆仓</a><a href="#">日志</a></nav>"""
+        self.assertEqual(self.lint_fixture(clean, style, size='390x844'), {})
+
+    def test_lint_deco_icon_circles_flags_three_colored_shells_and_spares_plain_logos_and_fab(self):
+        style = """
+.shell{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;margin-right:12px}
+.gray{background:#f3f4f6}.fab{position:fixed;right:20px;bottom:20px;width:48px;height:48px;border-radius:50%;background:#2563eb;color:#fff;border:0}
+"""
+        svg = '<svg width="18" height="18"><rect width="18" height="18" fill="currentColor"/></svg>'
+        hints = self.lint_fixture(f"""
+<div class="shell" style="background:rgba(22,163,74,.16)">{svg}</div>
+<div class="shell" style="background:rgba(37,99,235,.16)">{svg}</div>
+<div class="shell" style="background:rgba(147,51,234,.16)">{svg}</div>""", style)
+        self.assertEqual(set(hints), {'decoIconCircles'})
+        img = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2236%22 height=%2236%22%3E%3Ccircle cx=%2218%22 cy=%2218%22 r=%2218%22 fill=%22%232563eb%22/%3E%3C/svg%3E'
+        hints = self.lint_fixture(f"""
+<header><a class="logo" href="#"><span class="shell" style="background:rgba(37,99,235,.16)">{svg}</span></a></header>
+<div class="avatar"><img src="{img}" width="36" height="36"></div>
+<div class="shell gray">{svg}</div><div class="shell gray">{svg}</div><div class="shell gray">{svg}</div>
+<button class="fab" aria-label="Add">{svg}</button>""", style)
+        self.assertEqual(hints, {})
+
+    def test_lint_bilingual_leakage_flags_english_sentences_in_zh_pages_and_spares_brands_and_code(self):
+        hints = self.lint_fixture("""
+<h1>青野营地 · 山野避世居所</h1>
+<p>Awakening senses in the wild.</p>
+<p>这里远离城市喧嚣，在清晨雾气中聆听竹林风声与溪流回响，适合周末放松身心。</p>
+<p>Camp is not an escape but a return to quiet nature.</p>""", lang='zh-CN')
+        self.assertEqual(set(hints), {'bilingualLeakage'})
+        self.assertEqual(hints['bilingualLeakage']['count'], 2)
+        # Short brand names, code blocks, headings, nav, all-caps slogans, proper nouns, and English pages must be spared.
+        hints = self.lint_fixture("""
+<h1>STAY WILD AND FREE FOREVER</h1>
+<p>使用 Visual Studio Code Remote SSH 与 GitHub Copilot 完成部署，执行 <code>npm run build and deploy now</code> 即可上线。</p>""", lang='zh-CN')
+        self.assertEqual(hints, {})
+
+    def test_lint_spares_legitimate_patterns_and_review_probes(self):
+        # 1. feature-grid: 6-card h3(600)+p(400) feature grid
+        self.assertEqual(self.lint_fixture("""
+<section style="display:grid;grid-template-columns:repeat(3,1fr);gap:32px">
+  <div><h3>快速部署</h3><p>一键发布到全球节点，无需配置。</p></div>
+  <div><h3>安全合规</h3><p>默认加密存储，满足审计要求。</p></div>
+  <div><h3>团队协作</h3><p>评论与审批流，内置权限控制。</p></div>
+  <div><h3>数据洞察</h3><p>实时看板，按维度切片分析。</p></div>
+  <div><h3>开放接口</h3><p>完整 REST 与 Webhook 能力。</p></div>
+  <div><h3>全天支持</h3><p>工程师七乘二十四小时在线。</p></div>
+</section>""", "h3{font-weight:600;font-size:18px;margin:0}"), {})
+
+        # 2. bold-nums: 404 heading + single pricing number
+        self.assertEqual(self.lint_fixture("""
+<h1 style="font-size:160px;font-weight:800;margin:0">404</h1>
+<p>页面走丢了</p>
+<div style="font-size:40px;font-weight:700">$29/mo</div>"""), {})
+
+        # 3. hairline: single-edge inset 1px divider
+        self.assertEqual(self.lint_fixture("""
+<ul style="list-style:none;padding:0;width:600px">
+  <li class="r">第一行内容 说明文字</li><li class="r">第二行内容 说明文字</li>
+  <li class="r">第三行内容 说明文字</li><li class="r">第四行内容 说明文字</li>
+</ul>""", ".r{box-shadow:inset 0 -1px 0 rgba(0,0,0,.1);padding:14px 0;min-height:24px}"), {})
+
+        # 4. range-thin: 24px touch-target range input with transparent bg and 4px track
+        self.assertEqual(self.lint_fixture(
+            '<input type="range" class="rg">',
+            ".rg{-webkit-appearance:none;appearance:none;width:240px;height:24px;background:transparent}"
+            ".rg::-webkit-slider-runnable-track{height:4px;background:#ccc;border-radius:2px}"
+            ".rg::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-6px;border-radius:50%;background:#111}"), {})
+
+        # 5. blog-tags: brand-colored category labels (not status slop)
+        self.assertEqual(self.lint_fixture("""
+<ul style="list-style:none;padding:0">
+  <li><span class="cat">设计</span><h3>如何做一张好海报</h3></li>
+  <li><span class="cat">工程</span><h3>我们如何重写编译器</h3></li>
+  <li><span class="cat">产品</span><h3>新版本发布说明</h3></li>
+</ul>""", ".cat{color:#2563eb;font-size:13px}"), {})
+
+        # 6. fin-arrows: financial terminal ▲/▼ gain/loss arrows
+        self.assertEqual(self.lint_fixture("""
+<table>
+  <tr><td>AAPL</td><td class="up">▲ 2.4%</td></tr>
+  <tr><td>MSFT</td><td class="up">▲ 1.1%</td></tr>
+  <tr><td>NVDA</td><td class="up">▲ 3.0%</td></tr>
+</table>""", ".up{color:#16a34a}"), {})
+
+        # 7. mobile-ios: iOS Large Title header + 5-item fixed bottom tab bar
+        self.assertEqual(self.lint_fixture("""
+<header style="padding:8px 16px"><div style="height:44px;display:flex;align-items:center;justify-content:space-between"><a href="#">返回</a><a href="#">编辑</a></div><h1 style="font-size:34px;margin:0;line-height:44px">信息</h1></header>
+<nav style="position:fixed;bottom:0;left:0;right:0;height:60px;display:flex;justify-content:space-around;background:#fff"><a href="#">首页</a><a href="#">发现</a><a href="#">发布</a><a href="#">消息</a><a href="#">我的</a></nav>""", size='390x844'), {})
+
+        # 8. mobile-2x2: static 2x2 feature grid on mobile landing page
+        self.assertEqual(self.lint_fixture("""
+<section style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+  <div><svg width="24" height="24"><rect width="24" height="24"/></svg><h4>极速</h4><p>毫秒级响应</p></div>
+  <div><svg width="24" height="24"><rect width="24" height="24"/></svg><h4>稳定</h4><p>多活容灾</p></div>
+  <div><svg width="24" height="24"><rect width="24" height="24"/></svg><h4>安全</h4><p>端到端加密</p></div>
+  <div><svg width="24" height="24"><rect width="24" height="24"/></svg><h4>开放</h4><p>丰富的接口</p></div>
+</section>""", "section>div{min-height:90px}", size='390x844'), {})
+
+        # 9. steps: numbered step circles 1/2/3
+        self.assertEqual(self.lint_fixture("""
+<ol style="list-style:none;padding:0">
+  <li><span class="n">1</span>注册账号</li>
+  <li><span class="n">2</span>连接仓库</li>
+  <li><span class="n">3</span>一键发布</li>
+</ol>""", ".n{display:inline-flex;width:32px;height:32px;border-radius:50%;background:#2563eb;color:#fff;align-items:center;justify-content:center;margin-right:8px}"), {})
+
+        # 10. zh-slogan: Chinese page with all-caps English h1 slogan and Title-Case tech product name
+        self.assertEqual(self.lint_fixture("""
+<h1>STAY WILD AND FREE FOREVER</h1>
+<p>2026 秋冬系列，城市机能与户外美学的融合，限量发售，敬请期待。</p>
+<p>本文介绍如何在 Visual Studio Code Remote SSH 中调试项目，以及常见问题的排查方法。</p>""", lang='zh-CN'), {})
+        hints = self.lint_fixture("""
+<h1>Kanso Press Espresso Machine</h1>
+<p>Precision manual espresso crafted for quiet morning rituals at home.</p>""", lang='en')
         self.assertEqual(hints, {})
 
     def test_full_page_notice_for_inner_scrollers_and_fixed_shells(self):
