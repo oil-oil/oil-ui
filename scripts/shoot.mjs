@@ -805,7 +805,8 @@ function lintPage() {
     inputZoom: "手机上输入框字号小于 16px（聚焦时 iOS 会自动放大页面）",
     dialogActions: "弹窗的操作按钮不在视口内（要滚动才够得着）",
     boxedGroups: "用边框或静态阴影分组过多（请改用留白或微明度面块分层，避免单屏多块各自加框/投影或框里套框）",
-    aiStatusSlop: "状态用圆点+彩色字或彩色胶囊重复堆砌（请去掉装饰圆点，常规状态改用中性灰文字或极简纯文字，仅保留单一异常告警色）",
+    filledCardWall: "浅灰画布上铺过多独立填充白卡/面块（同屏 >=4 张，请改用纯白/极淡通透画布配留白分层，仅保留 1–2 个微明度聚焦面块）",
+    aiStatusSlop: "状态用圆点+彩色字或彩色胶囊重复堆砌（请去掉装饰圆点，常规状态改用中性灰文字或极简纯文字，告警胶囊不重复堆叠）",
     chunkySliders: "滑条或进度轨道过粗（>6px，请收细至 2–4px 轨道与克制滑块）",
     heavyDisplayNum: "多处大号指标数字同时加粗（>=24px 且 >=600），建议与标签拉开字重层级，避免满屏粗黑读数",
     heavyWeightOveruse: "正文与列表字重整体过重（超 35% 非标题/按钮文本用了 >=600 粗体，或超 75% 用了 >=500；请改用 400 正文与 400–500 列表，靠字号与墨色深浅而非满屏加粗拉层级）",
@@ -1075,6 +1076,60 @@ function lintPage() {
   }
   for (const [card, n] of inner) if (n >= 2) add("boxedGroups", card, "框里又有 " + n + " 个加框的块");
 
+  // 浅灰画布上的无框无阴影独立填充卡片墙：同屏 >=4 张与最近绘制祖先底色有明度/色差、带圆角（>=4px）的填充容器
+  const paintedAncBg = (el) => {
+    let bg = { r: 255, g: 255, b: 255, a: 1 };
+    const chain = [];
+    for (let p = el.parentElement; p; p = p.parentElement) chain.push(p);
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const c = rgba(css(chain[i]).backgroundColor);
+      if (c.a > 0.01) bg = over(c, bg);
+    }
+    return bg;
+  };
+  const rgbL = ({ r, g, b }) => (Math.max(r, g, b) + Math.min(r, g, b)) / 510;
+  const filledCards = all.filter((el) => {
+    if (el === document.body || el === document.documentElement) return false;
+    if (el.matches(fieldCtrlSel + ",img,video,canvas,iframe,picture,hr,header,footer,nav,aside,main")) return false;
+    if (el.closest(framedInside) || isButton(el) || isFieldWrapper(el)) return false;
+    if (!shown(el) || opacity(el) <= 0.05) return false;
+    if (framed(el) || hasVisibleShadow(el)) return false;
+    const s = css(el);
+    if (/absolute|fixed/.test(s.position)) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 120 || r.height < 48) return false;
+    if (r.width >= innerWidth * 0.95 && r.height >= innerHeight * 0.85) return false;
+    if ((el.innerText || "").trim().length === 0) return false;
+    const maxRadius = Math.max(
+      parseFloat(s.borderTopLeftRadius) || 0, parseFloat(s.borderTopRightRadius) || 0,
+      parseFloat(s.borderBottomRightRadius) || 0, parseFloat(s.borderBottomLeftRadius) || 0
+    );
+    if (maxRadius < 4) return false;
+    const ownBg = rgba(s.backgroundColor);
+    if (ownBg.a < 0.35) return false;
+    const ancBg = paintedAncBg(el);
+    const selfBg = over(ownBg, ancBg);
+    const lDiff = Math.abs(rgbL(selfBg) - rgbL(ancBg));
+    const cDiff = Math.max(Math.abs(selfBg.r - ancBg.r), Math.abs(selfBg.g - ancBg.g), Math.abs(selfBg.b - ancBg.b));
+    return lDiff >= 0.02 || cDiff >= 10;
+  });
+  const filledSet = new Set(filledCards);
+  const outerFilled = filledCards.filter((el) => { for (let p = el.parentElement; p; p = p.parentElement) if (filledSet.has(p)) return false; return true; });
+  const FILLED_WALL = 4;
+  const firstScreenFilled = outerFilled.filter((el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+  if (firstScreenFilled.length >= FILLED_WALL) {
+    add("filledCardWall", firstScreenFilled[0], "首屏 " + firstScreenFilled.length + " 张独立填充卡片");
+  } else if (outerFilled.length >= FILLED_WALL) {
+    const byTopF = outerFilled.map((el) => ({ el, r: el.getBoundingClientRect() })).sort((a, b) => a.r.top - b.r.top);
+    let bestF = [];
+    for (let i = 0; i < byTopF.length; i++) {
+      const bandTop = byTopF[i].r.top, bandBottom = bandTop + innerHeight;
+      const band = byTopF.filter((item) => item.r.bottom > bandTop && item.r.top < bandBottom).map((item) => item.el);
+      if (band.length > bestF.length) bestF = band;
+    }
+    if (bestF.length >= FILLED_WALL) add("filledCardWall", bestF[0], "同屏 " + bestF.length + " 张独立填充卡片");
+  }
+
   // 打开着的表单型弹窗：提交按钮和最后一个按钮要在视口里，也不被弹窗内部的滚动区裁掉。
   const reachable = (el, root) => {
     const r = el.getBoundingClientRect();
@@ -1118,7 +1173,8 @@ function lintPage() {
     if (l < 0.22 && chroma < 48) return false;
     return s >= minS && l > 0.08 && l < 0.94;
   };
-  const isRedHue = (h) => h <= 50 || h >= 340;
+  const isRedHue = (h) => h <= 20 || h >= 340;
+  const isAlertDotHue = (h) => h <= 45 || h >= 340;
   const isNormalTint = (c, minS = 0.22) => isChromatic(c, minS) && !isRedHue(rgbToHsl(c).h);
   const maxInBand = (items) => {
     const byTop = items.map((el) => ({ el, r: el.getBoundingClientRect() })).sort((a, b) => a.r.top - b.r.top);
@@ -1163,7 +1219,7 @@ function lintPage() {
     if (t === word) return true;
     return t.split(/[\s·•●|/,:;()\[\]【】、，。]+/).some((part) => part === word);
   };
-  const redDotItems = [], statusEntries = [], flaggedStatus = new Set();
+  const redDotItems = [], statusEntries = [], alertPillsByWord = new Map(), flaggedStatus = new Set();
   for (const el of all) {
     if (el === document.body || !shown(el) || opacity(el) <= 0.05) continue;
     if (el.matches(statusExemptSel) || el.closest(statusExemptSel)) continue;
@@ -1177,7 +1233,7 @@ function lintPage() {
     const hasDot = /^[•●·◦]/.test(raw) || isDotPseudo(css(el, "::before"))
       || isDotNode(el.firstElementChild) || isDotNode(el.previousElementSibling);
     if (hasDot && noPillBg && isChromatic(fg, 0.22)) {
-      if (isRedHue(rgbToHsl(fg).h)) { redDotItems.push(el); }
+      if (isAlertDotHue(rgbToHsl(fg).h)) { redDotItems.push(el); }
       else { add("aiStatusSlop", el, "圆点+彩色状态字"); flaggedStatus.add(el); }
       continue;
     }
@@ -1187,7 +1243,15 @@ function lintPage() {
       || /^[\d,.]+\s*(?:[A-Z]{3}|[元块天周月年次项条个%]|\/[A-Za-z\u4e00-\u9fa5]{1,4})$/i.test(clean);
     if (clean.length < 2 || clean.length > 16 || isNumericOrMetric) continue;
     const br = parseFloat(s.borderTopLeftRadius) || 0;
-    const isColorPill = bg.a >= 0.08 && (br >= 3 || s.borderTopLeftRadius.includes("%")) && isNormalTint(bg, 0.18);
+    const isRoundedPill = bg.a >= 0.08 && (br >= 3 || s.borderTopLeftRadius.includes("%"));
+    const isColorPill = isRoundedPill && isNormalTint(bg, 0.18);
+    const bgChroma = Math.max(bg.r, bg.g, bg.b) - Math.min(bg.r, bg.g, bg.b);
+    const bgHsl = rgbToHsl(bg);
+    const isAlertPill = isRoundedPill && bgChroma >= 24 && bgHsl.s >= 0.18 && bgHsl.l > 0.08 && bgHsl.l < 0.96 && isRedHue(bgHsl.h);
+    if (isAlertPill) {
+      if (!alertPillsByWord.has(clean)) alertPillsByWord.set(clean, []);
+      alertPillsByWord.get(clean).push(el);
+    }
     const isColorText = isNormalTint(fg, 0.22);
     const isStatusLike = hasDot || isColorPill || statusWordRe.test(clean);
     if ((isColorPill || isColorText) && isStatusLike) {
@@ -1196,7 +1260,15 @@ function lintPage() {
       statusEntries.push({ el, clean, isColorPill, row, list });
     }
   }
-  if (redDotItems.length >= 2) for (const el of redDotItems) add("aiStatusSlop", el, "重复圆点+红字");
+  if (redDotItems.length >= 2) for (const el of redDotItems) add("aiStatusSlop", el, "重复圆点+告警字");
+  for (const [word, els] of alertPillsByWord) {
+    if (els.length < 3) continue;
+    const band = maxInBand(els);
+    if (band.length >= 3 && !band.some((el) => flaggedStatus.has(el))) {
+      add("aiStatusSlop", band[0], "同屏重复告警胶囊「" + word + "」" + band.length + " 处");
+      band.forEach((el) => flaggedStatus.add(el));
+    }
+  }
   // 分支 2a：同列表项内副标题与状态列重复出现同一状态词
   const rowReported = new Set();
   for (const item of statusEntries) {
