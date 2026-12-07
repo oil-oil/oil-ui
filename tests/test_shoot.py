@@ -1690,6 +1690,46 @@ table{border-collapse:collapse}td{border:1px solid #999;padding:8px;width:140px;
   <tr><td>Figma</td><td style="color:#111827">使用中</td><td style="color:#0F172A">¥98 / 月</td><td style="color:#0F172A">¥98 / 月</td></tr>
 </tbody></table>""", style)
         self.assertEqual(hints, {})
+        # Positive 3: repeated amber/yellow status pills (hue 20°-60°) and >=3 repeated true-red alert pills are flagged; 1-2 red alert pills stay exempt.
+        warn_style = ".amber{display:inline-block;padding:3px 10px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:13px}.red{display:inline-block;padding:3px 10px;border-radius:999px;background:#fee2e2;color:#b91c1c;font-size:13px}"
+        hints = self.lint_fixture("""
+<table><tbody>
+  <tr><td>Acme</td><td><span class="amber">Past Due</span></td></tr>
+  <tr><td>Globex</td><td><span class="amber">Past Due</span></td></tr>
+  <tr><td>Initech</td><td><span class="amber">Past Due</span></td></tr>
+</tbody></table>""", warn_style)
+        self.assertEqual(set(hints), {'aiStatusSlop'})
+        hints = self.lint_fixture("""
+<div><span class="red">Failed</span></div>
+<div><span class="red">Failed</span></div>
+<div><span class="red">Failed</span></div>""", warn_style)
+        self.assertEqual(set(hints), {'aiStatusSlop'})
+        self.assertIn('同屏重复告警胶囊「Failed」3 处', ' '.join(hints['aiStatusSlop']['examples']))
+        hints = self.lint_fixture("""
+<div><span class="red">Failed</span></div>
+<div><span class="red">Failed</span></div>""", warn_style)
+        self.assertEqual(hints, {})
+
+    def test_lint_filled_card_wall_flags_gray_canvas_white_cards_and_spares_few_tint_panels(self):
+        # Positive: gray canvas (#F5F6F8) with 4+ borderless, shadowless white rounded cards.
+        style = "body{background:#f5f6f8;margin:0;padding:24px}.grid{display:grid;grid-template-columns:repeat(2,280px);gap:16px}.tile{background:#ffffff;border-radius:10px;padding:16px;min-height:80px}"
+        hints = self.lint_fixture("""
+<div class="grid">
+  <div class="tile">MRR $41,200</div>
+  <div class="tile">Net Cashflow $18,400</div>
+  <div class="tile">Overdue $4,900</div>
+  <div class="tile">Runway 19 mo</div>
+</div>""", style, size='1000x900')
+        self.assertEqual(set(hints), {'filledCardWall'})
+        self.assertIn('首屏 4 张独立填充卡片', ' '.join(hints['filledCardWall']['examples']))
+        # Negative: pure white canvas with 2 light-tinted focal panels (e.g., 2 charts) stays clean.
+        good_style = "body{background:#ffffff;margin:0;padding:24px}.panels{display:grid;grid-template-columns:repeat(2,360px);gap:24px}.panel{background:#f7f8fa;border-radius:10px;padding:16px;min-height:140px}"
+        hints = self.lint_fixture("""
+<div class="panels">
+  <div class="panel">Revenue Trend</div>
+  <div class="panel">Cashflow Mix</div>
+</div>""", good_style, size='1000x900')
+        self.assertEqual(hints, {})
 
     def test_lint_chunky_sliders_flags_thick_tracks_and_spares_thin_rings_and_waveforms(self):
         style = """
