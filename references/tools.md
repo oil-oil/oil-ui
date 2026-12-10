@@ -31,9 +31,18 @@
 node <skill>/scripts/shoot.mjs index.html --size desktop,mobile --out shots
 ```
 
+需要首屏、整页与评审素材一起看时，只跑这一条：
+
+```text
+node <skill>/scripts/shoot.mjs index.html --size desktop,desktop:full,mobile --review-pack --out shots
+```
+
+静态截图默认智能快结算（不放宽 `lint`，显式传 `--wait` 时按指定时长等待）；正常截图保持 PNG 原图，视觉评审优先读 `--review-pack` 生成的单边 ≤1600px 轻量 WebP 评审图，体积远小于原图且更利于多模态读图。
+
 | 要什么 | 加上 |
 | --- | --- |
 | 按任务设备取标准视口 | 跨端用 `index.html --size desktop,mobile --out shots`；单端用 `--size mobile` 或 `--size desktop`（省略尺寸默认手机；只看整体可加 `--thumb`） |
+| 同一次页面打开内同时截视口、整页与评审图 | `--size desktop,desktop:full,mobile --review-pack`（原图保持 PNG，另出单边 ≤1600px 的轻量 WebP 评审图） |
 | 一次截完多个候选并出并排图 | 直接传候选目录（如 `explore`）或多个 HTML 文件，同一次浏览器会话截完并自动出 `sheet.png` |
 | 只看改过的局部组件或区域 | `--selector ".card"`，自动滚入视口并只截该元素区域 |
 | 页面本来就用 URL 参数切视图 | `index.html --param tab --states queue,points --out shots`，如 `?tab=points` |

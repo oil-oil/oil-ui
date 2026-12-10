@@ -4,7 +4,7 @@ description: 设计、实现和优化网页与 App 的界面动效：按下与�
 license: MIT
 compatibility: Oil UI 的配套动效 Skill，开源版与 Pro 都可用；脚本需 Node.js 22+，动效检查另需本机 Chrome、Chromium 或 Edge；不需要 Key。
 metadata:
-  version: "0.35.2"
+  version: "0.35.3"
 ---
 
 # oil-motion-effect

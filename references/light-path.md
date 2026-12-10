@@ -33,7 +33,13 @@
 node <skill>/scripts/shoot.mjs index.html --size desktop,mobile --out shots
 ```
 
-只做一端时只截那一端，用 `--size desktop` 或 `--size mobile`。要看操作之后的画面，加 `--steps "名字: click .open; fill #name 内容"`，一组出一张。宿主提供 [工具](tools.md) “宿主工具”一节列出的专用截图工具时用宿主的；通用的浏览器截图工具替代不了它，因为不带下面这些检查。其他用法在那份文件和 `--help` 里，用到再查。
+需要首屏、整页与评审素材一起看时，只跑这一条：
+
+```text
+node <skill>/scripts/shoot.mjs index.html --size desktop,desktop:full,mobile --review-pack --out shots
+```
+
+只做一端时只截那一端，用 `--size desktop` 或 `--size mobile`。要看操作之后的画面，加 `--steps "名字: click .open; fill #name 内容"`，一组出一张。宿主提供 [工具](tools.md) “宿主工具”一节列出的专用截图工具时用宿主的；通用的浏览器截图工具替代不了它，因为不带下面这些检查。视觉评审优先读 `--review-pack` 生成的轻量 WebP 评审图（单边 ≤1600px，体积远小于 PNG 原图且更利于多模态读图），原图保留不动。其他用法在那份文件和 `--help` 里，用到再查。
 
 - **先跑 `shoot.mjs` 清查 `lint` 提示。** 工具会自动拦截控制台错误、横向溢出、坏图与全部机械视觉问题（见 [工具](tools.md)）。标准写在工具里，不用背，报出来先修再复截；若风格或业务明确需要，在交付说明里写一句理由保留；和画面无关的接口报错记进交付说明，不为此改业务代码。
 - **`lint` 过关后亲自看图。** 只把关机器审不了的审美与闭环：三秒内说不说得出主角和主动作；构图呼吸、图文同源融底与品牌气质是否自然；多行标题、正文和窄屏换行有没有重叠、被裁或孤字；手机上主操作在不在视口里。截图存下来不等于看过。
