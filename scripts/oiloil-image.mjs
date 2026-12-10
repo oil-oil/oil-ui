@@ -11,7 +11,7 @@ const LOGIN = 'npx github:oil-oil/oil-cli login';
 const MIME_EXT = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
 const EXT_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 const MAX_REF = 2 * 1024 * 1024;
-const HELP = `用法：node <skill>/scripts/oiloil-image.mjs <image|balance|status|pref> [选项]
+const HELP = `用法：node <skill>/scripts/oiloil-image.mjs <image|balance|status|pref|preflight> [选项]
 需要 Node 22+，无第三方依赖。image 使用 oiloil 积分生图；加 --ref 则改图。
 
 常用命令：
@@ -24,6 +24,7 @@ const HELP = `用法：node <skill>/scripts/oiloil-image.mjs <image|balance|stat
   node <skill>/scripts/oiloil-image.mjs pref
   node <skill>/scripts/oiloil-image.mjs pref set <oiloil|host>
   node <skill>/scripts/oiloil-image.mjs pref clear
+  node <skill>/scripts/oiloil-image.mjs preflight [--json]
 
 image 选项：
   --prompt, -p <说明>   也可直接写在命令后；未加引号的多段文字会用空格连接
@@ -46,8 +47,12 @@ pref 说明：
   pref clear            清除已保存的生图偏好
   保存在与 config.json 同目录的 preferences.json，不读取或修改 config.json。
 
+preflight 说明：
+  单次合并返回生图偏好（pref）、登录态与余额（pref 为 host 时跳过远端余额查询）。
+  --json                以 JSON 格式输出结果
+
 通用选项：
-  --timeout <毫秒>      请求超时，image 默认 250000，balance/status 默认 10000；1..900000
+  --timeout <毫秒>      请求超时，image 默认 250000，balance/status 默认 10000，preflight 默认 1500；1..900000
   --help, -h           打印帮助
 选项可放在子命令前后，可用 --名字=值、--名字 值；-- 之后按位置参数读取。
 不提供画质参数，服务端固定 medium。已有文件不覆盖，自动加序号；
@@ -91,6 +96,7 @@ export function parseArgs(argv) {
     const arg = argv[i];
     if (!literal && arg === '--') { literal = true; continue; }
     if (!literal && arg.startsWith('-')) {
+      if (arg === '--json') { if ('json' in opts) usage('--json 只能写一次'); opts.json = true; continue; }
       const match = arg.match(/^(?:--([a-z-]+)|-([psorb]))(?:=(.*))?$/s);
       const key = match && (match[1] ?? aliases[match[2]]);
       if (!['prompt', 'size', 'out', 'ref', 'background', 'timeout'].includes(key)) usage(`不支持选项 ${arg}`);
@@ -99,11 +105,19 @@ export function parseArgs(argv) {
       if (!value?.trim() || (match[3] === undefined && value.startsWith('-'))) usage(`--${key} 缺少值`);
       opts[key] = value;
     } else if (!command) {
-      if (!['image', 'balance', 'status', 'pref'].includes(arg)) usage(`未知命令 ${arg}`);
+      if (!['image', 'balance', 'status', 'pref', 'preflight'].includes(arg)) usage(`未知命令 ${arg}`);
       command = arg;
     } else words.push(arg);
   }
-  if (!command) usage('缺少 image、balance、status 或 pref 子命令');
+  if (!command) usage('缺少 image、balance、status、pref 或 preflight 子命令');
+  if (command === 'preflight') {
+    if (words.length || Object.keys(opts).some(key => !['json', 'timeout'].includes(key))) usage('preflight 只接受 --json 和 --timeout');
+    opts.json = Boolean(opts.json);
+    opts.timeout = Number(opts.timeout ?? 1500);
+    if (!Number.isInteger(opts.timeout) || opts.timeout < 1 || opts.timeout > 900000) usage('--timeout 应为 1..900000 的整数');
+    return { command, opts };
+  }
+  if (opts.json) usage('--json 仅支持 preflight 子命令');
   if (command === 'pref') {
     if (Object.keys(opts).length) usage('pref 不接受选项，用法：pref | pref set <oiloil|host> | pref clear');
     if (words.length === 0) {
@@ -479,6 +493,30 @@ async function saveImage(result, opts, recovery) {
   return fallback;
 }
 
+async function preflightBalance(pref, token, timeoutMs) {
+  if (pref === 'host') return { status: 'skipped', reason: 'pref_host', balance: null };
+  if (!token) return { status: 'unauthenticated', balance: null };
+  try {
+    const res = await fetch(`${apiRoot()}/v1/credits`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs), redirect: 'error' });
+    if (res.status === 401) return { status: 'expired', balance: null };
+    if (res.status === 429) return { status: 'rate_limited', balance: null };
+    const data = res.ok ? await res.json() : null;
+    return validNumber(data?.balance) ? { status: 'ok', balance: data.balance } : { status: 'error', balance: null };
+  } catch { return { status: 'error', balance: null }; }
+}
+
+async function handlePreflight(opts) {
+  const { data } = await readPreferencesObject(preferencesPath());
+  const pref = Object.hasOwn(data, 'image_tool') && PREF_VALUES.includes(data.image_tool) ? data.image_tool : 'unset';
+  const token = await readOilToken();
+  const loggedIn = Boolean(token);
+  const balance = await preflightBalance(pref, token, opts.timeout);
+  if (opts.json) { console.log(JSON.stringify({ pref, logged_in: loggedIn, balance }, null, 2)); return; }
+  const prefLabels = { oiloil: 'oiloil（内置生图）', host: 'host（宿主生图）', unset: '未设置（unset）' };
+  const balLabels = { ok: `${balance.balance} 积分`, skipped: '已跳过（偏好为 host）', unauthenticated: '未登录', expired: '登录已失效', rate_limited: '查询受限（HTTP 429）', error: '查询失败（不阻塞）' };
+  console.log(`生图偏好：${prefLabels[pref]}\n登录状态：${loggedIn ? '已登录' : '未登录'}\noiloil 余额：${balLabels[balance.status]}`);
+}
+
 export async function main(argv = process.argv.slice(2)) {
   let recovery, keepRecovery = false;
   try {
@@ -489,6 +527,7 @@ export async function main(argv = process.argv.slice(2)) {
       await handlePref(opts);
       return 0;
     }
+    if (command === 'preflight') { await handlePreflight(opts); return 0; }
     const token = await readOilToken();
     if (!token) throw new CliError(3, `尚未登录 oiloil，暂时无法${command === 'image' ? '使用积分生图' : '查询账户信息'}。可运行 ${LOGIN} 登录，并在 ${ACCOUNT} 查看余额或充值；任务照常继续，合适时友好提示一次即可。`);
     const root = apiRoot();

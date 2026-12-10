@@ -90,7 +90,7 @@ export function createChrome({ timeoutMs = ms => ms, prefix = "oil-browser-", la
     return new Promise((ok, no) => {
       let buf = "", exited;
       const timer = setTimeout(() => finish(new Error("timeout")), timeoutMs(45000));
-      const poll = setInterval(() => { const url = fromPortFile(); if (url) finish(null, url); }, 100);
+      const poll = setInterval(() => { const url = fromPortFile(); if (url) finish(null, url); }, 40);
       const onData = (d) => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) finish(null, m[1]); };
       const onError = (e) => finish(e);
       // 浏览器可能已经交给另一个进程，端口文件稍后才出现，所以不马上判失败。

@@ -583,7 +583,7 @@ fetch('../shared.txt').then(r=>r.text()).then(t=>{{if(t!=='shared')console.error
             pages.append(page)
         (self.folder / 'shared.txt').write_text('shared', encoding='utf-8')
         output = self.folder / 'batch'
-        result = self.shoot_targets(output, pages, '--thumb')
+        result = self.shoot_targets(output, pages, '--thumb', '--concurrency', '1')
         self.assert_artifacts(output, ('a.png', 'b.png', 'c.png', 'sheet.png'))
         report = json.loads((output / 'report.json').read_text(encoding='utf-8'))
         self.assertEqual([r['file'] for r in report], ['a.png', 'b.png', 'c.png', 'sheet.png'])
@@ -3087,6 +3087,349 @@ div{{animation:slow {duration}}}</style><div>Ready</div>''', encoding='utf-8')
         self.shoot(output, '--motion')
         probe = json.loads((output / 'report.json').read_text(encoding='utf-8'))[0]
         self.assertTrue(any('--steps' in issue and '交互动效' in issue for issue in probe['issues']))
+
+
+class ShootSpeedOptTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not NODE:
+            raise unittest.SkipTest("Node 22+ is not installed")
+        cls.browser = find_browser()
+        if not cls.browser:
+            raise unittest.SkipTest("Chrome, Chromium or Edge is not installed")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="oil-shoot-speed-")
+        self.addCleanup(self.tmp.cleanup)
+        self.folder = Path(self.tmp.name)
+        self.profile_root = self.folder / "profiles"
+        self.profile_root.mkdir()
+        self.env = dict(os.environ, CHROME_PATH=self.browser, TMPDIR=str(self.profile_root),
+                        TMP=str(self.profile_root), TEMP=str(self.profile_root))
+        self.page = self.folder / "sample.html"
+        self.page.write_text('''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">
+<style>body{margin:0;background:#fff;color:#111;font:16px/1.6 sans-serif}section{height:1100px;padding:32px}</style>
+</head><body><section><h1>首屏标题</h1><p>这是一段正文用于验证视口与整页截图。</p></section><section><h2>第二屏</h2></section></body></html>''', encoding="utf-8")
+
+    def run_cli(self, *args, timeout=90):
+        return subprocess.run([NODE, str(SCRIPT), *args], cwd=ROOT, env=self.env,
+                              capture_output=True, text=True, timeout=timeout, encoding="utf-8")
+
+    def test_size_colon_full_concurrent_determinism_and_rejected_legacy_flags(self):
+        import struct
+        out_colon = self.folder / "colon-full"
+        r_c = self.run_cli(str(self.page), "--size", "desktop,desktop:full,mobile", "--out", str(out_colon))
+        self.assertEqual(r_c.returncode, 0, r_c.stdout + r_c.stderr)
+        rep_c = json.loads((out_colon / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual([e["file"] for e in rep_c], ["page-1440x900.png", "page-1440x900-full.png", "page-390x844.png"])
+        self.assertEqual([bool(e.get("full")) for e in rep_c], [False, True, False])
+        _, h_vp = struct.unpack(">II", (out_colon / "page-1440x900.png").read_bytes()[16:24])
+        _, h_full = struct.unpack(">II", (out_colon / "page-1440x900-full.png").read_bytes()[16:24])
+        self.assertEqual(h_vp, 900)
+        self.assertGreaterEqual(h_full, 2200)
+        self.assertEqual(list(self.profile_root.glob("oil-shoot-*")), [])
+
+        # 多目标并发与串行输出顺序 100% 确定一致
+        pages = []
+        for idx, name in enumerate(["alpha", "beta", "gamma"]):
+            p = self.folder / f"{name}.html"
+            p.write_text(f'<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><h1>{name} {idx}</h1>', encoding="utf-8")
+            pages.append(str(p))
+        out_par, out_seq = self.folder / "multi-par", self.folder / "multi-seq"
+        r_par = self.run_cli(*pages, "--size", "desktop,mobile", "--concurrency", "4", "--out", str(out_par))
+        r_seq = self.run_cli(*pages, "--size", "desktop,mobile", "--concurrency", "1", "--out", str(out_seq))
+        self.assertEqual(r_par.returncode, 0, r_par.stdout + r_par.stderr)
+        self.assertEqual(r_seq.returncode, 0, r_seq.stdout + r_seq.stderr)
+        rep_par = json.loads((out_par / "report.json").read_text(encoding="utf-8"))
+        rep_seq = json.loads((out_seq / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual([e["file"] for e in rep_par], [e["file"] for e in rep_seq])
+        self.assertEqual(rep_par[-1]["file"], "sheet.png")
+        self.assertEqual([it["label"] for it in rep_par[-1]["items"]], [it["label"] for it in rep_seq[-1]["items"]])
+
+        # 已删除的冗余参数应明确报错拒绝
+        for bad in (["--fast"], ["--with-full"], ["--no-daemon"], ["--keep-alive", "10"], ["--stop-daemon"], ["--format", "webp"], ["--quality", "80"]):
+            res = self.run_cli(str(self.page), "--dry-run", *bad)
+            self.assertNotEqual(res.returncode, 0, f"deleted flag {bad} was unexpectedly accepted")
+
+    def test_review_pack_webp_bounds_and_size(self):
+        rich = self.folder / "rich.html"
+        blocks = "".join(
+            f'<div style="height:280px;background:linear-gradient({(i*37)%360}deg,hsl({(i*41)%360},55%,45%),hsl({(i*73)%360},45%,25%));color:#fff;padding:24px;font:24px sans-serif">区块 {i}</div>'
+            for i in range(12)
+        )
+        rich.write_text(f'<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><body style="margin:0">{blocks}</body>', encoding="utf-8")
+        out_dir = self.folder / "review-pack"
+        r = self.run_cli(str(rich), "--size", "desktop,desktop:full", "--review-pack", "--out", str(out_dir))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        png_full = out_dir / "page-full.png"
+        rev_full = out_dir / "page-full-review.webp"
+        self.assertTrue(png_full.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(rev_full.read_bytes()[:4], b"RIFF")
+        self.assertEqual(rev_full.read_bytes()[8:12], b"WEBP")
+        self.assertLess(rev_full.stat().st_size, png_full.stat().st_size)
+        rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+        rev_meta = next(e["review"] for e in rep if e["file"] == "page-full.png")
+        self.assertLessEqual(max(rev_meta["width"], rev_meta["height"]), 1600)
+        self.assertEqual(rev_meta["file"], "page-full-review.webp")
+        self.assertEqual(rev_meta["bytes"], rev_full.stat().st_size)
+
+    def test_font_wait_cap_prevents_stalling_on_slow_font(self):
+        import http.server
+        import threading
+        import time
+
+        class SlowFontHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(handler):
+                if handler.path == "/slow.woff2":
+                    time.sleep(5)
+                    try:
+                        handler.send_response(404)
+                        handler.end_headers()
+                    except OSError:
+                        pass
+                    return
+                body = b'''<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">
+<style>@font-face{font-family:SlowFont;src:url(/slow.woff2) format('woff2')}body{font-family:SlowFont,sans-serif;color:#111;background:#fff}</style>
+<h1>Font timeout test</h1>'''
+                handler.send_response(200)
+                handler.send_header("Content-Type", "text/html; charset=utf-8")
+                handler.send_header("Content-Length", str(len(body)))
+                handler.end_headers()
+                handler.wfile.write(body)
+            def log_message(handler, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SlowFontHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            t0 = time.monotonic()
+            r = self.run_cli(f"http://127.0.0.1:{server.server_port}/", "--size", "mobile", "--font-wait", "300", "--out", str(self.folder / "font-cap"))
+            elapsed = time.monotonic() - t0
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertLess(elapsed, 4.0, f"font-wait cap did not prevent slow font stall: {elapsed:.2f}s")
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_default_fast_settle_and_lint_issues_equivalence(self):
+        # 同时植入运行中有限动画与 4 类真实缺陷（低对比度、横向溢出、静态 opacity:0 停透明、边框堆砌）
+        defect_page = self.folder / "defects.html"
+        defect_page.write_text('''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">
+<style>
+@keyframes enter{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+body{margin:0;background:#fff;color:#111;font:15px/1.6 sans-serif}
+.anim-box{animation:enter .7s both;transition:margin-left .6s;margin-left:0}
+.overflow{width:2200px;height:20px;background:#222}
+.low-contrast{color:#d0d0d0;background:#ffffff;font-size:13px;padding:8px}
+.stuck-block{opacity:0;width:240px;height:40px;font-size:16px}
+.grid{display:flex;gap:12px;padding:16px}
+.box{width:180px;height:90px;border:1px solid #333;padding:12px;box-sizing:border-box}
+</style></head><body>
+<button id="go">Go</button><div class="anim-box" id="anim">动画终态内容</div>
+<div class="overflow">溢出条</div>
+<p class="low-contrast">这是一段对比度严重不达标的小字</p>
+<div class="stuck-block">首屏停在透明的内容</div>
+<div class="grid"><div class="box">卡片一</div><div class="box">卡片二</div><div class="box">卡片三</div></div>
+<script>
+document.querySelector('#go').onclick=()=>document.querySelector('#anim').style.marginLeft='100px';
+Object.defineProperty(document,'images',{get(){
+  const s=getComputedStyle(document.querySelector('#anim'));
+  if(s.opacity!=='1'||parseFloat(s.marginLeft)<99)console.error('captured-during-motion');
+  return [];
+}});
+</script></body></html>''', encoding="utf-8")
+
+        out_explicit = self.folder / "eq-explicit"
+        out_default = self.folder / "eq-default"
+        out_multi = self.folder / "eq-multi"
+        self.assertEqual(self.run_cli(str(defect_page), "--size", "desktop", "--wait", "400", "--concurrency", "1", "--steps", "click #go", "--out", str(out_explicit)).returncode, 0)
+        self.assertEqual(self.run_cli(str(defect_page), "--size", "desktop", "--steps", "click #go", "--out", str(out_default)).returncode, 0)
+        self.assertEqual(self.run_cli(str(defect_page), "--size", "desktop,desktop:full,mobile", "--steps", "click #go", "--out", str(out_multi)).returncode, 0)
+
+        rep_explicit = json.loads((out_explicit / "report.json").read_text(encoding="utf-8"))[0]
+        rep_default = json.loads((out_default / "report.json").read_text(encoding="utf-8"))[0]
+        rep_multi_desktop = next(e for e in json.loads((out_multi / "report.json").read_text(encoding="utf-8")) if e["file"] == "page-1440x900.png")
+
+        # 默认静态快结算应立即结算有限动画（animationWaitMs == 0），且动画已到终态（无 captured-during-motion）
+        self.assertEqual(rep_default["animationWaitMs"], 0)
+        self.assertFalse(any("captured-during-motion" in i for i in rep_default["issues"]), rep_default["issues"])
+
+        base_rules = {item["rule"]: item["count"] for item in rep_explicit["lint"]}
+        default_rules = {item["rule"]: item["count"] for item in rep_default["lint"]}
+        multi_rules = {item["rule"]: item["count"] for item in rep_multi_desktop["lint"]}
+        for expected_rule in ("contrastLow", "stuck", "boxedGroups"):
+            self.assertIn(expected_rule, base_rules)
+        self.assertTrue(any("横向溢出" in issue for issue in rep_explicit["issues"]))
+        self.assertEqual(rep_default["issues"], rep_explicit["issues"])
+        self.assertEqual(rep_multi_desktop["issues"], rep_explicit["issues"])
+        self.assertEqual(default_rules, base_rules)
+        self.assertEqual(multi_rules, base_rules)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is needed for WebP pixel checks")
+    def test_review_pack_preserves_scrolled_viewport(self):
+        scroll_page = self.folder / "scrolled.html"
+        scroll_page.write_text('''<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">
+<style>body{margin:0}div{height:1000px}</style>
+<div style="background:#ff0000">TOP</div>
+<div style="background:#0000ff">MID</div>
+<div style="background:#00ff00">BOT</div>''', encoding="utf-8")
+
+        def pixel_rgb(path, x=150, y=150):
+            res = subprocess.run(
+                ["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"format=rgb24,crop=1:1:{x}:{y}",
+                 "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+                capture_output=True, timeout=10,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr.decode())
+            self.assertEqual(len(res.stdout), 3)
+            return tuple(res.stdout)
+
+        for size in ("400x400", "1920x1080"):
+            out_dir = self.folder / f"scroll-{size}"
+            r = self.run_cli(str(scroll_page), "--size", size, "--steps", "scroll 1200", "--review-pack", "--out", str(out_dir))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            png_rgb = pixel_rgb(out_dir / "page.png")
+            webp_rgb = pixel_rgb(out_dir / "page-review.webp")
+            self.assertLess(png_rgb[0], 40, f"{size} page.png not blue: {png_rgb}")
+            self.assertGreater(png_rgb[2], 200, f"{size} page.png not blue: {png_rgb}")
+            self.assertLess(webp_rgb[0], 40, f"{size} page-review.webp wrong region/blank: {webp_rgb}")
+            self.assertGreater(webp_rgb[2], 200, f"{size} page-review.webp wrong region/blank: {webp_rgb}")
+
+    def test_font_wait_recovers_when_image_finishes_after_font_cap(self):
+        import http.server
+        import threading
+        import time
+
+        class SlowFontAndImageHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(handler):
+                if handler.path == "/slow.woff2":
+                    time.sleep(6)
+                    try:
+                        handler.send_response(404)
+                        handler.end_headers()
+                    except OSError:
+                        pass
+                    return
+                if handler.path == "/img.svg":
+                    time.sleep(0.25)
+                    body = b'<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#2563eb"/></svg>'
+                    handler.send_response(200)
+                    handler.send_header("Content-Type", "image/svg+xml")
+                    handler.send_header("Content-Length", str(len(body)))
+                    handler.end_headers()
+                    handler.wfile.write(body)
+                    return
+                body = b'''<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">
+<style>@font-face{font-family:SlowFont2;src:url(/slow.woff2) format('woff2')}body{font-family:SlowFont2,sans-serif;color:#111;background:#fff}</style>
+<h1>Font + slow image</h1><img src="/img.svg" width="80" height="80">'''
+                handler.send_response(200)
+                handler.send_header("Content-Type", "text/html; charset=utf-8")
+                handler.send_header("Content-Length", str(len(body)))
+                handler.end_headers()
+                handler.wfile.write(body)
+
+            def log_message(handler, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SlowFontAndImageHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            out_dir = self.folder / "font-after-img"
+            t0 = time.monotonic()
+            r = self.run_cli(f"http://127.0.0.1:{server.server_port}/", "--size", "mobile", "--font-wait", "100", "--out", str(out_dir))
+            elapsed = time.monotonic() - t0
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertLess(elapsed, 4.0, f"font-wait stalled after image completed: {elapsed:.2f}s")
+            rep = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))[0]
+            self.assertEqual(rep["issues"], [])
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_fast_settle_handles_chained_and_long_finite_animations(self):
+        anim_page = self.folder / "chained-long-anim.html"
+        anim_page.write_text('''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">
+<style>
+@keyframes stepOne { from { opacity: 0 } to { opacity: 1 } }
+@keyframes stepTwo { from { opacity: 0 } to { opacity: 1 } }
+@keyframes slowIn { from { opacity: 0 } to { opacity: 1 } }
+body{margin:0;background:#fff;color:#111;font:16px/1.6 sans-serif}
+.a1{animation:stepOne .3s linear forwards;width:240px;height:40px}
+.a2{opacity:0;width:240px;height:40px}
+.a2.go{animation:stepTwo .6s linear forwards}
+.slow{opacity:0;animation:slowIn 1.8s .4s linear both;width:240px;height:40px}
+.real-stuck{opacity:0;width:240px;height:40px}
+</style></head><body>
+<div class="a1" id="a1">第一段动画内容</div>
+<div class="a2" id="a2">串联二段动画内容</div>
+<div class="slow" id="slow">慢速有限动画内容</div>
+<div class="real-stuck">真正停在透明的内容</div>
+<script>
+document.getElementById('a1').addEventListener('animationend', () => document.getElementById('a2').classList.add('go'));
+Object.defineProperty(document, 'images', { get() {
+  if (parseFloat(getComputedStyle(document.getElementById('a2')).opacity) < 0.99) console.error('chained-anim-unfinished');
+  return [];
+}});
+</script>
+</body></html>''', encoding="utf-8")
+
+        out_wait = self.folder / "anim-wait"
+        out_default = self.folder / "anim-default"
+        self.assertEqual(self.run_cli(str(anim_page), "--size", "desktop", "--wait", "400", "--out", str(out_wait)).returncode, 0)
+        self.assertEqual(self.run_cli(str(anim_page), "--size", "desktop", "--out", str(out_default)).returncode, 0)
+
+        rep_wait = json.loads((out_wait / "report.json").read_text(encoding="utf-8"))[0]
+        rep_def = json.loads((out_default / "report.json").read_text(encoding="utf-8"))[0]
+        self.assertEqual(rep_wait["issues"], [])
+        self.assertEqual(rep_def["issues"], [], f"chained animation was not settled: {rep_def['issues']}")
+        stuck_wait = next(i for i in rep_wait["lint"] if i["rule"] == "stuck")
+        stuck_def = next(i for i in rep_def["lint"] if i["rule"] == "stuck")
+        self.assertEqual(stuck_wait["count"], 1)
+        self.assertEqual(stuck_def["count"], 1, f"false positive stuck on animated elements: {stuck_def}")
+        self.assertIn("real-stuck", stuck_def["examples"][0])
+
+    def test_concurrent_sessions_isolate_errors_and_storage(self):
+        err_page = self.folder / "err.html"
+        ok_page = self.folder / "ok.html"
+        err_page.write_text('''<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">
+<h1>Err</h1><img src="missing.png"><script>console.error("ERR_ONLY"); setTimeout(() => { throw new Error("BOOM_ONLY"); }, 10);</script>''', encoding="utf-8")
+        ok_page.write_text('''<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">
+<h1>Clean</h1>''', encoding="utf-8")
+        out_err = self.folder / "iso-err"
+        r1 = self.run_cli(str(err_page), str(ok_page), "--size", "desktop,mobile", "--concurrency", "4", "--out", str(out_err))
+        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        rep1 = json.loads((out_err / "report.json").read_text(encoding="utf-8"))
+        for entry in rep1:
+            if entry["file"].startswith("ok-"):
+                self.assertEqual(entry["issues"], [], f"cross-talk leaked into clean page: {entry}")
+            elif entry["file"].startswith("err-"):
+                self.assertTrue(any("ERR_ONLY" in i for i in entry["issues"]), entry["issues"])
+                self.assertTrue(any("BOOM_ONLY" in i for i in entry["issues"]), entry["issues"])
+
+        # 同源多尺寸并发时，桌面与移动标签页不得共享 localStorage 导致写串台
+        ls_page = self.folder / "storage.html"
+        ls_page.write_text('''<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">
+<button id="save">Save</button><div id="out"></div>
+<script>
+const tag = innerWidth >= 1000 ? 'desktop' : 'mobile';
+localStorage.setItem('owner', tag);
+document.getElementById('save').onclick = () => {
+  const seen = localStorage.getItem('owner');
+  if (seen !== tag) console.error('storage-crosstalk:' + tag + '-saw-' + seen);
+  document.getElementById('out').textContent = seen;
+};
+</script>''', encoding="utf-8")
+        out_ls = self.folder / "iso-storage"
+        r2 = self.run_cli(str(ls_page), "--size", "desktop,mobile", "--steps", "wait 150; click #save", "--concurrency", "4", "--out", str(out_ls))
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        rep2 = json.loads((out_ls / "report.json").read_text(encoding="utf-8"))
+        for entry in rep2:
+            self.assertEqual(entry["issues"], [], f"storage cross-talk between concurrent sizes: {entry}")
 
 
 if __name__ == "__main__":

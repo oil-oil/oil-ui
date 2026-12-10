@@ -977,6 +977,40 @@ fs.rename = async (oldPath, newPath) => {
         self.assertEqual(after.st_ino, before.st_ino)
         self.assertEqual(self.requests, [])
 
+    def test_preflight_merges_pref_login_and_balance(self):
+        # 1) pref=oiloil + 已登录：单次命令合并返回偏好、登录态与余额
+        self.assertEqual(self.call('pref', 'set', 'oiloil').returncode, 0)
+        r1 = self.call('preflight', '--json')
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        data1 = json.loads(r1.stdout)
+        self.assertEqual(data1, {'pref': 'oiloil', 'logged_in': True, 'balance': {'status': 'ok', 'balance': 93}})
+        self.assertEqual(len([req for req in self.requests if req['path'] == '/v1/credits']), 1)
+
+        # 2) pref=host 时默认跳过远端余额查询（0 次 /v1/credits 请求）
+        self.requests.clear()
+        self.assertEqual(self.call('pref', 'set', 'host').returncode, 0)
+        r2 = self.call('preflight', '--json')
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertEqual(json.loads(r2.stdout), {'pref': 'host', 'logged_in': True, 'balance': {'status': 'skipped', 'reason': 'pref_host', 'balance': None}})
+        self.assertEqual(self.requests, [])
+
+        # 3) 未登录时直接返回 unauthenticated，不发起请求
+        self.assertEqual(self.call('pref', 'clear').returncode, 0)
+        no_tok = dict(self.env, OIL_TOKEN='', XDG_CONFIG_HOME=str(self.cwd / 'empty-cfg'), APPDATA=str(self.cwd / 'empty-cfg'))
+        r3 = subprocess.run([NODE, str(SCRIPT), 'preflight', '--json'], cwd=self.cwd, env=no_tok, capture_output=True, text=True, timeout=15, encoding='utf-8')
+        self.assertEqual(r3.returncode, 0, r3.stderr)
+        self.assertEqual(json.loads(r3.stdout), {'pref': 'unset', 'logged_in': False, 'balance': {'status': 'unauthenticated', 'balance': None}})
+        self.assertEqual(self.requests, [])
+
+        # 4) 文本输出与参数校验
+        self.assertEqual(self.call('pref', 'set', 'host').returncode, 0)
+        r4 = self.call('preflight')
+        self.assertEqual(r4.returncode, 0, r4.stderr)
+        self.assertIn('生图偏好：host', r4.stdout)
+        self.assertIn('已跳过', r4.stdout)
+        self.assertEqual(self.call('balance', '--json').returncode, 2)
+        self.assertEqual(self.call('preflight', 'extra').returncode, 2)
+
 
 if __name__ == '__main__':
     unittest.main()

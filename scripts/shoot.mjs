@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 给设计小样截图、录屏和做基本检查。只依赖 Node 22+ 和本机的 Chrome / Chromium / Edge。
 // 用法见 references/tools.md；`node shoot.mjs --help` 打印同样的说明。
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -21,13 +22,16 @@ const HELP = `常用命令：
 
   --out <目录>          输出目录，默认 ./shots
   --root <目录>         本地页面的静态服务根目录，默认按页面和 cwd 推断；共享资源用项目根
-  --size <尺寸,...>     默认 390x844；desktop=1440x900，phone/mobile=390x844，可混用数字尺寸
+  --size <尺寸,...>     默认 390x844；desktop=1440x900，phone/mobile=390x844，可混用数字尺寸；末尾加 :full 单独截该尺寸整页（如 desktop,desktop:full,mobile）
   --states <a,b,...>    依次用 ?state=<名字> 打开并各截一张；页面本来就读这个参数时才用，交互后的画面用 --steps
   --param <名字>        状态参数名，默认 state
   --query <查询参数>    给地址加参数，例如 --query "a=1&b=2"；可和 --states 一起用
   --zoom <倍数,...>     默认 1；例如 --zoom 1,2，每个倍数各出一套；配 --evidence 时覆盖默认截图倍数
   --full                截整页，默认只截视口；页面在内部容器里滚动或有贴住视口的固定外壳时会提示改截视口
   --selector <选择器>   只截匹配元素的区域，自动滚入视口；不与 --full、--record、--frames、--motion、--entry、--evidence 同用
+  --review-pack         保留 PNG 原图的同时，另出一份单边 ≤1600px 的轻量 WebP 评审图（<名>-review.webp）
+  --concurrency <数量>  多尺寸/多目标并发标签页上限（1–16，默认 4）
+  --font-wait <毫秒>    外链字体等待上限，默认 1200（0 表示不等待字体）
   --thumb               快速缩略图：按 0.5 倍分辨率截视口，缩短等待并跳过可读性检查
   --mask                另截一份遮掉全部文字的版本
   --sheet               把状态拼成并排图，配合 --mask 再拼遮字版
@@ -41,7 +45,7 @@ const HELP = `常用命令：
   --evidence            一次取齐状态截图、并排图和遮字并排图、首状态 2 倍图、动效探测、
                         首次出场录屏和每组动作录屏；显式 --zoom 按倍数截每个状态；一项失败仍继续
   --compare <参考图>    截图与 png/jpg/webp 参考图出四格对比和九宫格差异报告
-  --wait <毫秒>         页面加载后等待时间，默认 400；截图另等有限动画，最多 2 秒
+  --wait <毫秒>         显式指定页面加载后等待时间；静态截图未传时自动快结算，录屏/动效默认 400
   --timeout-scale <倍数> 整体放宽协议、启动和编码超时，例如 --timeout-scale 2；默认 1
   --dry-run             只检查选项和动作写法，输出解析 JSON，不启动浏览器
   --stitch <图片>       拼图，不需要页面：可写多次，每张后面可接 --label <标注>；输出 stitch.png，--columns <列数> 默认 2
@@ -265,19 +269,19 @@ if (!args.length || args.includes("--help") || args.includes("-h")) { console.lo
 const opt = { out: "shots", size: "390x844", param: "state", zoom: "1", hold: "1200", wait: "400" };
 const options = [...HELP.matchAll(/^  (--\S+)/gm)].map((m) => m[1]);
 options.push("--label", "--columns", "--frames");
-const booleanOptions = new Set(["full", "thumb", "mask", "sheet", "record", "motion", "entry", "evidence", "dry-run", "force", "no-sheet"]);
+const booleanOptions = new Set(["full", "thumb", "mask", "sheet", "record", "motion", "entry", "evidence", "dry-run", "force", "no-sheet", "review-pack"]);
 const flags = new Set(), stepsInputs = [], positional = [], suppliedOptions = new Set(), stitchInputs = [];
 let lastFlag = null;
 for (let i = 0; i < args.length; i++) {
   // Only numeric options accept a glued value; --out123 and switches keep their old errors.
-  const gluedNumber = args[i].match(/^(--(?:hold|wait|zoom|timeout-scale|columns|frames|match-width|scale))((?:\d|\.\d)[\s\S]*)$/);
+  const gluedNumber = args[i].match(/^(--(?:hold|wait|zoom|timeout-scale|columns|frames|match-width|scale|concurrency|font-wait))((?:\d|\.\d)[\s\S]*)$/);
   const a = gluedNumber ? `${gluedNumber[1]}=${gluedNumber[2]}` : args[i];
   if (a.startsWith("--")) {
     const equal = a.indexOf("="), option = equal < 0 ? a : a.slice(0, equal), key = option.slice(2);
     if (!options.includes(option) && key !== "force") {
       const glued = options.find((o) => a.startsWith(o) && /^\d/.test(a.slice(o.length)));
       const suggestion = glued ? `${glued} ${a.slice(glued.length)}` : closest(option, options);
-      const examples = { out: "shots", size: "desktop", states: "idle,done", param: "state", query: '"a=1&b=2"', zoom: "1,2", mark: '"1=.open"', steps: '"click .open"', hold: "1000", compare: "ref.png", wait: "400", stitch: "before.png", label: '"修改前"', columns: "2", frames: "8", "match-width": "240", scale: "80%", crop: '"0,0,800,600"' };
+      const examples = { out: "shots", size: "desktop", states: "idle,done", param: "state", query: '"a=1&b=2"', zoom: "1,2", mark: '"1=.open"', steps: '"click .open"', hold: "1000", compare: "ref.png", wait: "400", stitch: "before.png", label: '"修改前"', columns: "2", frames: "8", "match-width": "240", scale: "80%", crop: '"0,0,800,600"', concurrency: "4", "font-wait": "1200" };
       const example = glued ? suggestion : `${suggestion}${examples[suggestion.slice(2)] ? " " + examples[suggestion.slice(2)] : ""}`;
       fail(`不认识的选项 ${a}；是不是想写 ${example}？\n可用选项：${options.join(" ")}`);
     }
@@ -401,10 +405,14 @@ const captureMotion = flags.has("record") || opt.frames !== undefined;
 if (opt.columns !== undefined && (!/^\d+$/.test(opt.columns) || !Number.isSafeInteger(+opt.columns) || +opt.columns < 1)) fail(`--columns 需要正整数，收到 ${opt.columns}；例如 --stitch before.png --stitch after.png --columns 2`);
 if (opt.columns !== undefined && !stitching && opt.frames === undefined) fail(`--columns 需要配合 --stitch 或 --frames，收到 --columns ${opt.columns}；例如 page.html --record --frames 8 --columns 4`);
 if (flags.has("thumb")) {
-  const badThumb = [...["full", "mask", "record", "motion", "entry", "evidence"].filter((k) => flags.has(k)).map((k) => "--" + k), ...(opt.frames !== undefined ? ["--frames"] : []), ...(opt.mark ? ["--mark"] : []), ...(opt.compare ? ["--compare"] : [])];
+  const badThumb = [...["full", "mask", "record", "motion", "entry", "evidence", "review-pack"].filter((k) => flags.has(k)).map((k) => "--" + k), ...(opt.frames !== undefined ? ["--frames"] : []), ...(opt.mark ? ["--mark"] : []), ...(opt.compare ? ["--compare"] : [])];
   if (badThumb.length) fail(`--thumb 只用于快速缩略图，不和 ${badThumb.join("、")} 一起用，收到 ${badThumb.join("、")}；例如 page.html --size desktop --thumb --out shots`);
   if (!suppliedOptions.has("wait")) opt.wait = "150";
 }
+const maxConcurrency = opt.concurrency !== undefined ? Number(opt.concurrency) : 4;
+if (!Number.isInteger(maxConcurrency) || maxConcurrency < 1 || maxConcurrency > 16) fail(`--concurrency 需要 1–16 的整数，收到 ${opt.concurrency}`);
+const fontWaitMs = opt["font-wait"] !== undefined ? Number(opt["font-wait"]) : 1200;
+if (!Number.isFinite(fontWaitMs) || fontWaitMs < 0 || fontWaitMs > 30000) fail(`--font-wait 需要 0–30000 的毫秒数，收到 ${opt["font-wait"]}`);
 const notices = [];
 function deduplicate(values, key, label) {
   const seen = new Set(), removed = [];
@@ -442,15 +450,22 @@ try {
   };
   groups.forEach((g, i) => { g.reportName = names[i]; g.id = names[i] ? safeGroupFile(names[i]) : ""; });
   sizes = opt.size.split(",").map((s) => {
-    const value = ({ desktop: "1440x900", phone: "390x844", mobile: "390x844" })[s.trim()] || s.trim();
+    const trimmed = s.trim();
+    const fullSuffix = /:full$/i.test(trimmed);
+    const baseSize = fullSuffix ? trimmed.slice(0, -5).trim() : trimmed;
+    const value = ({ desktop: "1440x900", phone: "390x844", mobile: "390x844" })[baseSize] || baseSize;
     const m = value.match(/^(\d+)x(\d+)$/);
     if (!m || +m[1] < 1 || +m[2] < 1) throw new Error(`尺寸不对，收到 ${s}；例如 --size desktop,390x844`);
-    return { w: +m[1], h: +m[2] };
+    return fullSuffix ? { w: +m[1], h: +m[2], full: true } : { w: +m[1], h: +m[2] };
   });
   zooms = opt.zoom.split(",").map((s) => {
     const n = Number(s); if (!Number.isFinite(n) || n <= 0) throw new Error(`倍数不对，收到 ${s}；例如 --zoom 1,2`); return n;
   });
-  sizes = deduplicate(sizes, (s) => `${s.w}x${s.h}`, "尺寸");
+  sizes = deduplicate(sizes, (s) => `${s.w}x${s.h}${s.full ? ":full" : ""}`, "尺寸");
+  if (sizes.some((s) => s.full)) {
+    if (flags.has("thumb")) throw new Error("--thumb 只用于快速缩略图，不和 :full 一起用");
+    if (opt.selector) throw new Error("--selector 不与 :full 同用");
+  }
   zooms = deduplicate(zooms, String, "倍数");
   for (const key of ["hold", "wait"]) if (!/^\d+(?:\.\d+)?$/.test(opt[key])) throw new Error(`--${key} 需要毫秒数，收到 ${opt[key]}；例如 --${key} 1000`);
   if (opt["timeout-scale"] !== undefined && (!Number.isFinite(Number(opt["timeout-scale"])) || Number(opt["timeout-scale"]) < 1)) throw new Error(`超时倍数不对，收到 ${opt["timeout-scale"]}；例如 --timeout-scale 2`);
@@ -464,7 +479,7 @@ const timeoutMs = (ms) => Math.min(2147483647, ms * timeoutScale);
 const quoteArg = (value) => "'" + String(value).replaceAll("'", "'\\''") + "'";
 const retryCommand = `node ${quoteArg(resolve(process.argv[1]))} ${stitching ? args.map(quoteArg).join(" ") : quoteArg(target)} --timeout-scale 2`;
 let currentRetryCommand = retryCommand;
-const slowHint = () => `同时开了很多个任务时会变慢；可先单独重跑：${currentRetryCommand}`;
+const slowHint = () => `同时开了很多个任务时会变慢；可先单独重跑：${activeRetryCommand()}`;
 const states = deduplicate(opt.states ? opt.states.split(",").map((s) => s.trim()).filter(Boolean) : [null], String, "状态");
 if (!states.length) fail(`--states 没有状态，收到 ${opt.states}；例如 --states idle,done`);
 const stateIds = states.map((s, i) => !s ? "page" : /^[A-Za-z0-9_-]{1,80}$/.test(s) ? s : `state-${i + 1}-${createHash("sha256").update(s).digest("hex").slice(0, 12)}`);
@@ -593,7 +608,11 @@ async function resolveTarget(t) {
 }
 
 // ---------- 启动一个独立的临时浏览器，不碰用户自己的浏览器数据 ----------
-let ws, cleaning;
+let ws, cleaning, transportFailure = null, finishing = false;
+let mainSession = null, browserNeedsRestart = false;
+const sessionStore = new AsyncLocalStorage();
+const activeSession = () => sessionStore.getStore() || mainSession;
+const activeRetryCommand = () => activeSession()?.retryCommand || currentRetryCommand;
 let browser;
 try { browser = createChrome({ timeoutMs, prefix: "oil-shoot-", label: "shoot" }); }
 catch (error) { fail(error.message); }
@@ -616,12 +635,20 @@ catch (error) {
 }
 
 // ---------- Chrome DevTools 协议 ----------
-let currentContext = "连接浏览器", transportFailure = null, finishing = false;
+let globalContext = "连接浏览器";
+const currentCtx = () => activeSession()?.context || globalContext;
+const fallbackProblems = [];
+const getProblems = () => activeSession()?.problems || fallbackProblems;
+const clearProblems = () => { getProblems().length = 0; };
 async function during(context, work) {
-  const previous = currentContext; currentContext = context;
-  try { return await work(); } finally { currentContext = previous; }
+  const sess = activeSession();
+  if (!sess) {
+    const previous = globalContext; globalContext = context;
+    try { return await work(); } finally { globalContext = previous; }
+  }
+  const previous = sess.context; sess.context = context;
+  try { return await work(); } finally { sess.context = previous; }
 }
-let sessionId, browserNeedsRestart = false;
 let seq = 0;
 const pending = new Map(), listeners = [];
 let saveFatalReport = () => {};
@@ -636,8 +663,8 @@ function abortTransport(error) {
 }
 async function connectTransport(url) {
   ws = new WebSocket(url);
-  ws.onclose = () => abortTransport(new Error(`${currentContext}：浏览器连接意外断开，已停止执行；${slowHint()}`));
-  ws.onerror = () => abortTransport(new Error(`${currentContext}：浏览器连接出错，已停止执行；${slowHint()}`));
+  ws.onclose = () => abortTransport(new Error(`${currentCtx()}：浏览器连接意外断开，已停止执行；${slowHint()}`));
+  ws.onerror = () => abortTransport(new Error(`${currentCtx()}：浏览器连接出错，已停止执行；${slowHint()}`));
   await new Promise((ok, no) => {
     const timer = setTimeout(() => { const error = new Error(`连接浏览器：${30 * timeoutScale} 秒内没有响应；${slowHint()}`); error.code = "TRANSPORT_TIMEOUT"; no(error); abortTransport(error); }, timeoutMs(30000));
     ws.onopen = () => { clearTimeout(timer); ok(); };
@@ -654,8 +681,9 @@ async function connectTransport(url) {
   };
 }
 const send = (method, params = {}, targetSession) => new Promise((ok, no) => {
-  if (transportFailure || ws.readyState !== WebSocket.OPEN) { no(transportFailure || new Error(`${currentContext}：浏览器连接已经断开。`)); return; }
-  const id = ++seq, context = currentContext;
+  const context = currentCtx();
+  if (transportFailure || ws.readyState !== WebSocket.OPEN) { no(transportFailure || new Error(`${context}：浏览器连接已经断开。`)); return; }
+  const id = ++seq;
   // Rasterization competes with other tasks for CPU/GPU time; allow three ordinary request budgets.
   const limit = timeoutMs(method === "Page.captureScreenshot" ? 90000 : 30000);
   const timer = setTimeout(() => {
@@ -677,30 +705,72 @@ async function setupSend(...args) {
   try { return await send(...args); }
   catch (error) { if (transportFailure) { await cleanup(); process.exit(process.exitCode || 1); } throw error; }
 }
-const cdp = (method, params) => setupSend(method, params, sessionId);
-async function setupSession() {
-  const { targetId } = await setupSend("Target.createTarget", { url: "about:blank" });
-  ({ sessionId } = await setupSend("Target.attachToTarget", { targetId, flatten: true }));
-  await cdp("Page.enable");
-  await cdp("Runtime.enable");
-  await cdp("Log.enable");
-  // 记下创建失败或丢失的 WebGL 上下文：截图照样成功，画布却是空的。
-  // 先试 webgl2、失败后退回 webgl 的页面不算失败，只看最后有没有拿到。
-  await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
-    const gl = window.__oilWebgl = { failed: [], ok: [], lost: 0 };
-    const get = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
-      const ctx = get.call(this, type, ...rest);
-      if (/^(webgl2?|experimental-webgl)$/.test(type)) {
-        if (!ctx) gl.failed.push(this);
-        else if (!gl.ok.includes(this)) { gl.ok.push(this); this.addEventListener("webglcontextlost", () => gl.lost++); }
-      }
-      return ctx;
-    };
-  })()` });
+const cdp = (method, params) => setupSend(method, params, activeSession().sessionId);
+const WEBGL_HOOK_SOURCE = `(() => {
+  const gl = window.__oilWebgl = { failed: [], ok: [], lost: 0 };
+  const get = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+    const ctx = get.call(this, type, ...rest);
+    if (/^(webgl2?|experimental-webgl)$/.test(type)) {
+      if (!ctx) gl.failed.push(this);
+      else if (!gl.ok.includes(this)) { gl.ok.push(this); this.addEventListener("webglcontextlost", () => gl.lost++); }
+    }
+    return ctx;
+  };
+})()`;
+function isAutoFavicon(url) {
+  try { return new URL(url || "").pathname === "/favicon.ico"; } catch { return false; }
 }
+async function createPageSession({ newWindow = false, isolateContext = false } = {}) {
+  let browserContextId = null, targetId = null, onMessage = null;
+  try {
+    if (isolateContext) ({ browserContextId } = await setupSend("Target.createBrowserContext", { disposeOnDetach: true }));
+    ({ targetId } = await setupSend("Target.createTarget", { url: "about:blank", ...(newWindow ? { newWindow: true } : {}), ...(browserContextId ? { browserContextId } : {}) }));
+    const { sessionId: sid } = await setupSend("Target.attachToTarget", { targetId, flatten: true });
+    const sess = { targetId, browserContextId, sessionId: sid, problems: [], context: globalContext, onMessage: null };
+    onMessage = sess.onMessage = (m) => {
+      if (m.sessionId !== sid) return;
+      if (m.method === "Runtime.exceptionThrown") sess.problems.push(`脚本错误：${m.params.exceptionDetails?.exception?.description?.split("\n")[0] || m.params.exceptionDetails?.text}`);
+      if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") sess.problems.push(`控制台错误：${m.params.args.map((a) => a.value ?? a.description ?? "").join(" ").slice(0, 200)}`);
+      // Browsers ask for /favicon.ico on their own; a mockup without one has no page problem.
+      if (m.method === "Log.entryAdded" && m.params.entry.level === "error" && !isAutoFavicon(m.params.entry.url)) sess.problems.push(`加载错误：${m.params.entry.text.slice(0, 200)} ${m.params.entry.url || ""}`.trim());
+    };
+    listeners.push(onMessage);
+    await sessionStore.run(sess, async () => {
+      await cdp("Page.enable");
+      await cdp("Runtime.enable");
+      await cdp("Log.enable");
+      // 记下创建失败或丢失的 WebGL 上下文：截图照样成功，画布却是空的。
+      // 先试 webgl2、失败后退回 webgl 的页面不算失败，只看最后有没有拿到。
+      await cdp("Page.addScriptToEvaluateOnNewDocument", { source: WEBGL_HOOK_SOURCE });
+    });
+    return sess;
+  } catch (error) {
+    if (onMessage) { const idx = listeners.indexOf(onMessage); if (idx >= 0) listeners.splice(idx, 1); }
+    if (!transportFailure && ws?.readyState === WebSocket.OPEN) {
+      if (targetId) await send("Target.closeTarget", { targetId }).catch(() => {});
+      if (browserContextId) await send("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
+    }
+    throw error;
+  }
+}
+async function closePageSession(sess) {
+  if (!sess) return;
+  const idx = listeners.indexOf(sess.onMessage);
+  if (idx >= 0) listeners.splice(idx, 1);
+  if (!transportFailure && ws?.readyState === WebSocket.OPEN) {
+    await send("Target.closeTarget", { targetId: sess.targetId }).catch(() => {});
+    if (sess.browserContextId) await send("Target.disposeBrowserContext", { browserContextId: sess.browserContextId }).catch(() => {});
+  }
+}
+async function setupSession() { mainSession = await createPageSession(); }
 await setupSession();
 async function restartBrowser() {
+  if (mainSession) {
+    const idx = listeners.indexOf(mainSession.onMessage);
+    if (idx >= 0) listeners.splice(idx, 1);
+    mainSession = null;
+  }
   ws.onclose = ws.onerror = ws.onmessage = null; ws.close();
   for (const request of pending.values()) { clearTimeout(request.timer); request.no(new Error("截图超时，正在重开浏览器")); }
   pending.clear();
@@ -714,18 +784,6 @@ async function restartBrowser() {
   }
 }
 
-let problems = [];
-function isAutoFavicon(url) {
-  try { return new URL(url || "").pathname === "/favicon.ico"; } catch { return false; }
-}
-listeners.push((m) => {
-  if (m.sessionId !== sessionId) return;
-  if (m.method === "Runtime.exceptionThrown") problems.push(`脚本错误：${m.params.exceptionDetails?.exception?.description?.split("\n")[0] || m.params.exceptionDetails?.text}`);
-  if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") problems.push(`控制台错误：${m.params.args.map((a) => a.value ?? a.description ?? "").join(" ").slice(0, 200)}`);
-  // Browsers ask for /favicon.ico on their own; a mockup without one has no page problem.
-  if (m.method === "Log.entryAdded" && m.params.entry.level === "error" && !isAutoFavicon(m.params.entry.url)) problems.push(`加载错误：${m.params.entry.text.slice(0, 200)} ${m.params.entry.url || ""}`.trim());
-});
-
 const evaluate = async (expression) => {
   const r = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
   if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
@@ -738,13 +796,35 @@ async function setViewport(w, h, scale) {
   await cdp("Emulation.setTouchEmulationEnabled", { enabled: w < 600 });
 }
 
-async function open(url, wait = Number(opt.wait)) {
-  return during(`${currentContext} / 打开页面 ${url}`, async () => {
-    let loadedListener, timer;
+async function open(url, wait = Number(opt.wait), { smartWait = false } = {}) {
+  const sess = activeSession(), sid = sess.sessionId;
+  return during(`${currentCtx()} / 打开页面 ${url}`, async () => {
+    let loadedListener, timer, fontGuardTimer;
+    let loadFired = false;
     const loaded = new Promise((ok) => {
-      loadedListener = (m) => { if (m.sessionId === sessionId && m.method === "Page.loadEventFired") ok(); };
+      const done = () => { if (!loadFired) { loadFired = true; clearTimeout(fontGuardTimer); ok(); } };
+      loadedListener = (m) => {
+        if (m.sessionId !== sid) return;
+        if (m.method === "Page.loadEventFired") { done(); return; }
+        if (m.method === "Page.domContentEventFired" && fontWaitMs >= 0 && !fontGuardTimer) {
+          // 慢速外链字体（@font-face）也会阻塞 window.onload；DOM 就绪且非字体图片已加载完后，按 --font-wait 兜底放行。
+          const checkFontOnly = async () => {
+            if (loadFired || transportFailure) return;
+            try {
+              const onlyFontsPending = await sessionStore.run(sess, () => evaluate(`(() => {
+                const imgsReady = [...document.images].every((img) => img.complete);
+                const fontLoading = Boolean(document.fonts && (document.fonts.status === "loading" || [...document.fonts].some((f) => f.status === "loading")));
+                return imgsReady && fontLoading;
+              })()`));
+              if (onlyFontsPending) { done(); return; }
+            } catch {}
+            if (!loadFired && !transportFailure) fontGuardTimer = setTimeout(checkFontOnly, 100);
+          };
+          fontGuardTimer = setTimeout(checkFontOnly, Math.max(50, fontWaitMs));
+        }
+      };
       listeners.push(loadedListener);
-      timer = setTimeout(ok, timeoutMs(15000));
+      timer = setTimeout(done, timeoutMs(15000));
     });
     try {
       let nav, retried = false;
@@ -756,11 +836,20 @@ async function open(url, wait = Number(opt.wait)) {
       // 被取消或超时都不等于打不开：浏览器自己的导航偶尔会打断这一次，只补试一次。
       if (!retried && nav.errorText === "net::ERR_ABORTED") { await sleep(300); nav = await cdp("Page.navigate", { url }); }
       if (nav.errorText) throw new Error(`打不开 ${url}：${nav.errorText}`);
+      const fontStart = Date.now();
       await loaded;
-      await evaluate(`document.fonts ? document.fonts.ready.then(() => true) : true`);
-      await sleep(wait);
+      const fontRemaining = Math.max(0, fontWaitMs - (Date.now() - fontStart));
+      if (fontRemaining > 0) {
+        await evaluate(`document.fonts ? Promise.race([document.fonts.ready.then(() => true), new Promise((ok) => setTimeout(() => ok(false), ${fontRemaining}))]) : true`);
+      }
+      if (smartWait && !suppliedOptions.has("wait")) {
+        // 静态截图智能快结算：等两帧确保首屏布局与 IntersectionObserver 触发，无运行中动画时不白等 400ms；设 120ms 上限防后台帧节流。
+        await evaluate(`Promise.race([new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(true)))), new Promise((ok) => setTimeout(() => ok(false), 120))])`);
+      } else if (wait > 0) {
+        await sleep(wait);
+      }
     } finally {
-      clearTimeout(timer); const index = listeners.indexOf(loadedListener); if (index >= 0) listeners.splice(index, 1);
+      clearTimeout(timer); clearTimeout(fontGuardTimer); const index = listeners.indexOf(loadedListener); if (index >= 0) listeners.splice(index, 1);
     }
   });
 }
@@ -792,7 +881,7 @@ async function check() {
     }
     return out;
   })()`);
-  return [...problems, ...found];
+  return [...getProblems(), ...found];
 }
 
 // ---------- 可读性与渲染提示：对比度、过小字号、过紧行高、停在透明 ----------
@@ -1505,11 +1594,30 @@ async function lint() {
 }
 const lintLine = (items) => items.map((i) => `${i.label} ${i.count} 处（${i.examples.join("，")}）`).join("；");
 
-async function settleAnimations(limit) {
+async function settleAnimations(limit, { fastFinish = false } = {}) {
   if (limit <= 0) return 0;
-  return during(`${currentContext} / 等待有限动画结束`, () => evaluate(`(async () => {
-    const start = performance.now(), limit = ${limit};
+  return during(`${currentCtx()} / 等待有限动画结束`, () => evaluate(`(async () => {
+    const start = performance.now(), limit = ${limit}, fastFinish = ${Boolean(fastFinish)};
     let waited = false;
+    if (fastFinish) {
+      // 仅快进“已经在运行且有限时长在预算内”的动画，绝不触碰静态 opacity:0 元素，保留 stuck 等 lint 检出。
+      for (let pass = 0; pass < 5; pass++) {
+        let finishedAny = false;
+        for (const a of document.getAnimations()) {
+          if ((a.playState === "running" || a.pending) && a.effect) {
+            const endTime = a.effect.getComputedTiming().endTime;
+            if (Number.isFinite(endTime) && endTime <= limit) {
+              try { a.finish(); finishedAny = true; } catch {}
+            }
+          }
+        }
+        if (!finishedAny) break;
+        await Promise.race([new Promise((ok) => requestAnimationFrame(() => ok(true))), new Promise((ok) => setTimeout(() => ok(false), 60))]);
+      }
+      const remaining = document.getAnimations().some((a) => (a.playState === "running" || a.pending) && a.effect
+        && Number.isFinite(a.effect.getComputedTiming().endTime));
+      if (!remaining) return 0;
+    }
     while (true) {
       const animations = document.getAnimations().filter((a) => (a.playState === "running" || a.pending) && a.effect
         && Number.isFinite(a.effect.getComputedTiming().endTime));
@@ -1543,7 +1651,7 @@ async function selectorClip() {
       } else {
         el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
       }
-      await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+      await Promise.race([new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))), new Promise((ok) => setTimeout(ok, 120))]);
       const r = el.getBoundingClientRect();
       return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height };
     })()`);
@@ -1576,15 +1684,37 @@ async function fullPageNote() {
   if (note && !notices.includes(note)) notices.push(note);
   return note;
 }
+const MAX_REVIEW_EDGE = 1600;
 async function screenshot(file, full, clipOverride = null) {
-  let clip = clipOverride;
+  let clip = clipOverride, contentSize = null;
   if (full) {
-    const { contentSize } = await cdp("Page.getLayoutMetrics");
+    ({ contentSize } = await cdp("Page.getLayoutMetrics"));
     clip = { x: 0, y: 0, width: Math.ceil(contentSize.width), height: Math.ceil(contentSize.height), scale: 1 };
   }
   const { data } = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: !!full || !!clip, ...(clip ? { clip } : {}) });
   writeFileSync(file, Buffer.from(data, "base64"));
-  return file;
+  return { file, contentSize };
+}
+async function captureReviewPack(file, { full, clipOverride = null, w, h, zoom = 1, contentSize = null } = {}) {
+  const cs = full ? (contentSize || (await cdp("Page.getLayoutMetrics")).contentSize) : null;
+  const box = full ? { x: 0, y: 0, width: Math.ceil(cs.width), height: Math.ceil(cs.height) }
+    : clipOverride ? { x: clipOverride.x, y: clipOverride.y, width: clipOverride.width, height: clipOverride.height }
+      : null;
+  const rawW = (box ? box.width : w) * zoom, rawH = (box ? box.height : h) * zoom, maxEdge = Math.max(rawW, rawH);
+  const cdpScale = maxEdge > MAX_REVIEW_EDGE ? MAX_REVIEW_EDGE / maxEdge : 1;
+  let clip = box ? { ...box, scale: cdpScale } : null;
+  if (!clip && cdpScale < 1) {
+    const pos = await evaluate("({ x: scrollX, y: scrollY })");
+    clip = { x: pos.x, y: pos.y, width: w, height: h, scale: cdpScale };
+  }
+  const { data } = await cdp("Page.captureScreenshot", {
+    format: "webp", quality: 82,
+    ...(full || clipOverride ? { captureBeyondViewport: true } : {}),
+    ...(clip ? { clip } : {}),
+  });
+  const buf = Buffer.from(data, "base64");
+  writeFileSync(file, buf);
+  return { file: basename(file), format: "webp", width: Math.max(1, Math.round(rawW * cdpScale)), height: Math.max(1, Math.round(rawH * cdpScale)), bytes: buf.length };
 }
 
 // Keep color intact: SVG icons and CSS decorations may use currentColor.
@@ -1854,7 +1984,7 @@ async function locate(selector, context, scroll = true, action = "click", params
   if (result.count) throw new Error(`${context}：匹配到 ${result.count} 个元素 ${source}，但都不可见，不能操作（${result.reasons.join("；")}）；先执行让它出现的那一步，或换成当前可见的元素；线索：${result.hints.join("；")}；例如 ${example}`);
   for (const warning of result.warnings || []) {
     const message = `${context}：${warning}`;
-    problems.push(message); console.log(`提示：${message}`);
+    getProblems().push(message); console.log(`提示：${message}`);
   }
   return result;
 }
@@ -1864,7 +1994,7 @@ async function runSteps(steps = [], observer = {}) {
   for (const [i, step] of steps.entries()) {
     const { action, selector, params } = step;
     const context = `第 ${i + 1} 步「${step.raw}」`;
-    await during(`${currentContext} / ${context}`, async () => {
+    await during(`${currentCtx()} / ${context}`, async () => {
       await observer.step?.(step, i);
       if (action === "wait") { await sleep(params.ms); return; }
       if (action === "waitfor") {
@@ -2027,8 +2157,8 @@ figcaption{margin-top:10px}</style><main>${figures}</main>`;
   writeFileSync(tmp, html);
   const width = items.length * cell + (items.length - 1) * 24 + 64;
   await setViewport(width, Math.round((cell * h) / w) + 120, 1);
-  await open(`file://${tmp}`);
-  return screenshot(file, true);
+  await open(`file://${tmp}`, 0);
+  return (await screenshot(file, true)).file;
 }
 
 // ---------- 对比图：截图还原时和参考图并排、叠加、出差异热图 ----------
@@ -2075,10 +2205,10 @@ canvas{width:100%;display:block;border-radius:8px;box-shadow:0 1px 3px #0002;bac
   });
   window.__compare = { overall: +(100 * total / (sw * sh)).toFixed(1), cells, refHeight: refH, buildHeight: build.naturalHeight };
 })().catch((e) => { window.__compare = { error: e.message }; });</script>`;
-  const tmp = browser.tempFile("compare.html");
+  const tmp = browser.tempFile(`compare-${++seq}.html`);
   writeFileSync(tmp, html);
   await setViewport(2 * 720 + 20 + 56, 900, 1);
-  await open(`file://${tmp}`);
+  await open(`file://${tmp}`, 0);
   let result = null;
   for (let i = 0; i < 50 && !result; i++) { result = await evaluate(`window.__compare || null`); if (!result) await sleep(100); }
   if (!result || result.error) throw new Error(`对比图没做出来：${result?.error || "超时"}`);
@@ -2187,8 +2317,9 @@ async function record(url, w, h, { steps = [], name = "", entry = flags.has("ent
     const frame = { name: join(dir, `${label}.jpg`), t: Date.now() / 1000, source: "Page.captureScreenshot" };
     writeFileSync(frame.name, Buffer.from(data, "base64")); return frame;
   };
+  const sid = activeSession().sessionId;
   const onFrame = (m) => {
-    if (transportFailure || m.sessionId !== sessionId || m.method !== "Page.screencastFrame") return;
+    if (transportFailure || m.sessionId !== sid || m.method !== "Page.screencastFrame") return;
     const name = join(dir, `f${String(frames.length).padStart(4, "0")}.jpg`);
     writeFileSync(name, Buffer.from(m.params.data, "base64"));
     frames.push({ name, t: Math.max(frames.at(-1)?.t || 0, m.params.metadata.timestamp), source: "Page.screencastFrame" });
@@ -2285,7 +2416,7 @@ async function record(url, w, h, { steps = [], name = "", entry = flags.has("ent
     let sequenceMessage = "";
     if (opt.frames !== undefined) {
       const samples = sequenceFrames(frames, finished, Number(opt.frames));
-      const sequence = await during(`${currentContext} / 录屏多帧序列`, () => composeImages(samples.map((frame) => ({ ...frame, label: `${(frame.timeMs / 1000).toFixed(3)} s` })), join(out, `${motion}-sequence.png`), Number(opt.columns || Math.min(4, samples.length))));
+      const sequence = await during(`${currentCtx()} / 录屏多帧序列`, () => composeImages(samples.map((frame) => ({ ...frame, label: `${(frame.timeMs / 1000).toFixed(3)} s` })), join(out, `${motion}-sequence.png`), Number(opt.columns || Math.min(4, samples.length))));
       details.sequence = { ...sequence, frames: samples.map(({ path, ...time }) => time) };
       sequenceMessage = ` 和 ${sequence.file}`;
     }
@@ -2395,7 +2526,7 @@ const MOTION_PROBE = `(() => {
 async function probeMotion(url, w, h, steps = []) {
   const { identifier } = await cdp("Page.addScriptToEvaluateOnNewDocument", { source: MOTION_PROBE });
   try {
-    problems = [];
+    clearProblems();
     await setViewport(w, h, 1);
     await open(url);
     await sleep(1200);
@@ -2440,7 +2571,7 @@ async function probeMotion(url, w, h, steps = []) {
     }
     const brief = (k, p) => k === "scroll" && !p.scrollable ? "页面不滚动，跳过滚动检查" : k === "hero" ? `首屏滚动 ${p.layers} 层在变，最大缩放 ${(p.maxSize * 100).toFixed(1)}%，最大位移 ${p.maxMove}px`
       : `${names[k]} ${p.elements} 个元素在动，最大位移 ${p.maxMove}px，透明度变化 ${p.maxOpacity}`;
-    return { phases, issues: [...problems, ...issues], message: "动效探测：" + Object.entries(phases).map(([k, p]) => brief(k, p)).join("；") };
+    return { phases, issues: [...getProblems(), ...issues], message: "动效探测：" + Object.entries(phases).map(([k, p]) => brief(k, p)).join("；") };
   } finally { await cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier }); }
 }
 
@@ -2448,20 +2579,22 @@ async function probeMotion(url, w, h, steps = []) {
 const bases = [];
 for (const candidate of targets) bases.push(await resolveTarget(candidate.target));
 let base = bases[0], activeTarget = targets[0];
-const withState = (s) => {
-  const u = new URL(base);
+const withStateFor = (baseUrl, s) => {
+  const u = new URL(baseUrl);
   const query = new URLSearchParams(opt.query || "");
   for (const key of new Set(query.keys())) u.searchParams.delete(key);
   for (const [key, value] of query) u.searchParams.append(key, value);
   if (s) u.searchParams.set(opt.param, s);
   return u.toString();
 };
+const withState = (s) => withStateFor(base, s);
 const report = [], lines = [];
 const usedFiles = new Set();
 const targetShots = [];
 const autoSheet = targets.length > 1 && !flags.has("no-sheet") && (!captureMotion || flags.has("evidence"));
 if (autoSheet) usedFiles.add("sheet.png");
-const candidatePrefix = () => batchMode ? targetStem(activeTarget) : "";
+const candidatePrefixFor = (candidate) => batchMode ? targetStem(candidate) : "";
+const candidatePrefix = () => candidatePrefixFor(activeTarget);
 function reserveFamily(preferred, files) {
   let name = preferred, n = 2;
   while (files(name).some((file) => usedFiles.has(file))) name = `${preferred ? preferred + "-" : ""}${n++}`;
@@ -2469,8 +2602,20 @@ function reserveFamily(preferred, files) {
   if (name !== preferred) notices.push(`文件名冲突，已区分：${files(preferred)[0]} → ${files(name)[0]}`);
   return name;
 }
+function buildSizeGroups() {
+  const map = new Map();
+  for (const s of sizes) {
+    const key = `${s.w}x${s.h}`;
+    let entry = map.get(key);
+    if (!entry) map.set(key, entry = { w: s.w, h: s.h, hasViewport: false, hasFull: false });
+    if (s.full || flags.has("full")) entry.hasFull = true;
+    else entry.hasViewport = true;
+  }
+  return [...map.values()];
+}
+const sizeGroups = buildSizeGroups();
 saveFatalReport = (error) => {
-  report.push({ file: "browser", failed: true, issues: [...problems, error.message] });
+  report.push({ file: "browser", failed: true, issues: [...getProblems(), error.message] });
   writeFileSync(join(out, "report.json"), JSON.stringify(report, null, 2));
 };
 const evidence = flags.has("evidence");
@@ -2483,19 +2628,19 @@ function skipped(file, metadata, reason) {
   report.push({ file, ...metadata, skipped: true, issues: [reason] });
   lines.push(`${file}  ⚠ 跳过：${reason}`); progress(file, "skipped");
 }
-function retryItem(file, metadata, extra = "") {
+function retryItem(file, metadata, extra = "", targetCandidate = activeTarget) {
   const group = groups.find((g) => g.reportName === (metadata.group || "") && !(evidence && file.endsWith(".png")));
   const steps = group?.steps.length ? (group.reportName ? group.reportName + ": " : "") + group.steps.map((s) => s.raw).join("; ") : "";
   const variant = file.endsWith("-masked.png") ? " --mask" : file.endsWith("-marked.png") ? ` --mark ${quoteArg(opt.mark)}` : file.endsWith("-compare.png") ? ` --compare ${quoteArg(refImage)}` : "";
   const isSheet = file.endsWith(".png") && metadata.state === undefined && states.length > 1;
   if (autoSheet && file === "sheet.png") return `node ${quoteArg(resolve(process.argv[1]))} ${args.map(quoteArg).join(" ")} --timeout-scale 2`;
-  const command = stitching ? retryCommand : `node ${quoteArg(resolve(process.argv[1]))} ${quoteArg(activeTarget.target)} --timeout-scale 2`;
+  const command = stitching ? retryCommand : `node ${quoteArg(resolve(process.argv[1]))} ${quoteArg(targetCandidate.target)} --timeout-scale 2`;
   return command + ` --out ${quoteArg(out)}${metadata.size ? ` --size ${quoteArg(metadata.size)}` : ""}${metadata.zoom ? ` --zoom ${metadata.zoom}` : ""}` +
     (metadata.state !== null && metadata.state !== undefined ? ` --states ${quoteArg(metadata.state)} --param ${quoteArg(opt.param)}` : "") +
     (isSheet ? ` --states ${quoteArg(states.join(","))} --param ${quoteArg(opt.param)} --sheet` : "") + variant +
     (opt.selector ? ` --selector ${quoteArg(opt.selector)}` : "") + (flags.has("thumb") ? " --thumb" : "") +
     (opt.query ? ` --query ${quoteArg(opt.query)}` : "") + (steps ? ` --steps ${quoteArg(steps)}` : "") +
-    (file.startsWith("motion-probe") ? " --motion" : extra) + (flags.has("full") && file.endsWith(".png") ? " --full" : "");
+    (file.startsWith("motion-probe") ? " --motion" : extra) + ((flags.has("full") || metadata.full) && file.endsWith(".png") ? " --full" : "");
 }
 async function item(file, metadata, work, extra = "") {
   currentRetryCommand = retryItem(file, metadata, extra);
@@ -2506,84 +2651,215 @@ async function item(file, metadata, work, extra = "") {
   try { await during(file, () => work(reopened)); }
   catch (error) {
     if (transportFailure) throw error;
-    report.push({ file, ...metadata, failed: true, issues: [...problems, error.message] });
+    report.push({ file, ...metadata, failed: true, issues: [...getProblems(), error.message] });
     lines.push(`${file}  ⚠ 失败：${error.message}`); process.exitCode = 1; failed = true;
     // Ordinary one-item failures retain their old stderr diagnostic; batches can finish the rest.
     console.error(`shoot：${error.message}`);
   }
   progress(file, failed || report.slice(firstResult).some((r) => r.failed));
 }
-async function captureBatch(selectedStates, selectedZooms, selectedGroups, useMask, useSheet) {
-  for (const { w, h } of sizes) for (const zoom of selectedZooms) for (const group of selectedGroups) {
-    const shots = [], masked = [];
-    const suffix = [group.id, sizes.length > 1 ? `${w}x${h}` : "", zoom !== 1 ? `@${zoom}x` : ""].filter(Boolean).join("-");
-    for (const stateIndex of selectedStates) {
-      const state = states[stateIndex];
-      const preferred = [candidatePrefix(), batchMode && state === null ? "" : stateIds[stateIndex], suffix].filter(Boolean).join("-");
-      const name = reserveFamily(preferred, (stem) => [`${stem}.png`, ...(useMask ? [`${stem}-masked.png`] : []), ...(marks.length ? [`${stem}-marked.png`] : []), ...(refImage ? [`${stem}-compare.png`] : [])]);
-      const meta = { ...(batchMode ? { target: activeTarget.target, name: activeTarget.name || targetStem(activeTarget) } : {}), state, size: `${w}x${h}`, zoom, ...(group.reportName ? { group: group.reportName } : {}) };
-      const thumb = flags.has("thumb");
-      const settleBudget = thumb ? 300 : 2000;
-      const prepare = async () => {
-        problems = [];
-        await setViewport(w, h, zoom); await open(withState(state));
-        let waited = await settleAnimations(settleBudget);
-        await runSteps(group.steps);
-        waited += await settleAnimations(settleBudget - waited); return waited;
-      };
-      let entry;
-      const file = join(out, `${name}.png`);
-      await item(`${name}.png`, meta, async () => {
-        const animationWaitMs = await prepare();
-        const note = flags.has("full") && !selector ? await fullPageNote() : "";
-        await screenshot(file, flags.has("full"), selector ? await selectorClip() : thumb ? { x: 0, y: 0, width: w, height: h, scale: 0.5 } : null);
-        const issues = await check(), hints = thumb ? [] : await lint();
-        entry = { file: basename(file), ...meta, ...(thumb ? { thumb: true } : {}), animationWaitMs, issues, lint: hints, ...(note ? { note } : {}) };
-        lines.push(`${basename(file)}${issues.length ? "  ⚠ " + issues.join("；") : ""}${hints.length ? "  ◇ 可读性提示：" + lintLine(hints) : ""}`);
-        report.push(entry); shots.push({ path: file, label: state || "page" });
-        if (batchMode) targetShots.push({ path: file, label: [meta.name, state, suffix].filter(Boolean).join(" · ") });
-      });
-      if (!shots.some((shot) => basename(shot.path) === `${name}.png`)) {
-        for (const extra of [marks.length && "marked", useMask && "masked", refImage && "compare"].filter(Boolean)) {
-          skipped(`${name}-${extra}.png`, meta, `原截图 ${name}.png 失败，无法生成这一项`);
+
+const shotLine = (file, issues, hints) => `${file}${issues.length ? "  ⚠ " + issues.join("；") : ""}${hints.length ? "  ◇ 可读性提示：" + lintLine(hints) : ""}`;
+function planCaptureJobs(targetEntries, selectedStates, selectedZooms, selectedGroups, useMask, useSheet) {
+  const jobs = [], sheetGroups = [], wantReview = flags.has("review-pack");
+  for (const { baseUrl, candidate } of targetEntries) {
+    const prefix = candidatePrefixFor(candidate);
+    for (const { w, h, hasViewport, hasFull } of sizeGroups) {
+      const primaryIsFull = !hasViewport && hasFull, hasExtraFull = hasViewport && hasFull;
+      const primaryStemFor = (stem) => (primaryIsFull && !flags.has("full") ? `${stem}-full` : stem);
+      for (const zoom of selectedZooms) for (const group of selectedGroups) {
+        const suffix = [group.id, sizeGroups.length > 1 ? `${w}x${h}` : "", zoom !== 1 ? `@${zoom}x` : ""].filter(Boolean).join("-");
+        const groupJobIndices = [];
+        for (const stateIndex of selectedStates) {
+          const state = states[stateIndex];
+          const preferred = [prefix, batchMode && state === null ? "" : stateIds[stateIndex], suffix].filter(Boolean).join("-");
+          const name = reserveFamily(preferred, (stem) => [
+            `${primaryStemFor(stem)}.png`,
+            ...(wantReview ? [`${primaryStemFor(stem)}-review.webp`] : []),
+            ...(hasExtraFull ? [`${stem}-full.png`, ...(wantReview ? [`${stem}-full-review.webp`] : [])] : []),
+            ...(useMask ? [`${stem}-masked.png`] : []), ...(marks.length ? [`${stem}-marked.png`] : []), ...(refImage ? [`${stem}-compare.png`] : []),
+          ]);
+          const primaryStem = primaryStemFor(name);
+          const meta = { ...(batchMode ? { target: candidate.target, name: candidate.name || targetStem(candidate) } : {}), state, size: `${w}x${h}`, zoom, ...(group.reportName ? { group: group.reportName } : {}) };
+          groupJobIndices.push(jobs.length);
+          jobs.push({
+            index: jobs.length, candidate, baseUrl, url: withStateFor(baseUrl, state), w, h, zoom, group, state, suffix, name,
+            primaryFile: `${primaryStem}.png`, primaryReviewFile: wantReview ? `${primaryStem}-review.webp` : null,
+            primaryIsFull, hasExtraFull, fullFile: hasExtraFull ? `${name}-full.png` : null,
+            fullReviewFile: hasExtraFull && wantReview ? `${name}-full-review.webp` : null, useMask, meta,
+          });
         }
-        continue;
-      }
-      if (marks.length) await item(`${name}-marked.png`, meta, async (retried) => {
-        if (retried) await prepare();
-        try { await mark(); lines.push(basename(await screenshot(join(out, `${name}-marked.png`), flags.has("full"), selector ? await selectorClip() : null))); }
-        finally { if (!browserNeedsRestart) await unmark(); }
-      });
-      if (useMask) await item(`${name}-masked.png`, meta, async (retried) => {
-        if (retried) await prepare();
-        try {
-          await mask(); await sleep(60);
-          masked.push({ path: await screenshot(join(out, `${name}-masked.png`), flags.has("full"), selector ? await selectorClip() : null), label: state || "page" });
-          lines.push(`${name}-masked.png`);
-        } finally { if (!browserNeedsRestart) await evaluate(`(document.getElementById("oil-mask")?.remove(), true)`); }
-      });
-      if (refImage) await item(`${name}-compare.png`, meta, async () => {
-        const result = await compare(file, refImage, join(out, `${name}-compare.png`));
-        entry.compare = { file: result.file, overall: result.overall, cells: result.cells }; lines.push(result.message);
-      });
-    }
-    if (useSheet && !flags.has("no-sheet") && selectedStates.length > 1) {
-      const sheetSuffixParts = [group.id, sizes.length > 1 ? `${w}x${h}` : "", selectedZooms.length > 1 && zoom !== 1 ? `@${zoom}x` : ""].filter(Boolean);
-      const preferred = `${candidatePrefix() ? candidatePrefix() + "-" : ""}sheet${sheetSuffixParts.length ? "-" + sheetSuffixParts.join("-") : ""}`;
-      const sheetName = reserveFamily(preferred, (stem) => [`${stem}.png`, ...(useMask ? [`${stem}-masked.png`] : [])]);
-      const meta = { size: `${w}x${h}`, zoom, ...(group.reportName ? { group: group.reportName } : {}) };
-      if (shots.length > 1) await item(`${sheetName}.png`, meta, async () => {
-        lines.push(basename(await sheet(shots, join(out, `${sheetName}.png`), w, h)));
-      });
-      else skipped(`${sheetName}.png`, meta, `只收到 ${shots.length} 张成功截图，并排图至少需要 2 张`);
-      if (useMask) {
-        if (masked.length > 1) await item(`${sheetName}-masked.png`, meta, async () => {
-          lines.push(basename(await sheet(masked, join(out, `${sheetName}-masked.png`), w, h)));
-        });
-        else skipped(`${sheetName}-masked.png`, meta, `只收到 ${masked.length} 张成功遮字图，并排图至少需要 2 张`);
+        if (useSheet && !flags.has("no-sheet") && selectedStates.length > 1) {
+          const sheetSuffixParts = [group.id, sizeGroups.length > 1 ? `${w}x${h}` : "", selectedZooms.length > 1 && zoom !== 1 ? `@${zoom}x` : ""].filter(Boolean);
+          const preferred = `${prefix ? prefix + "-" : ""}sheet${sheetSuffixParts.length ? "-" + sheetSuffixParts.join("-") : ""}`;
+          const sheetName = reserveFamily(preferred, (stem) => [`${stem}.png`, ...(useMask ? [`${stem}-masked.png`] : [])]);
+          sheetGroups.push({ candidate, sheetName, w, h, zoom, group, useMask, meta: { size: `${w}x${h}`, zoom, ...(group.reportName ? { group: group.reportName } : {}) }, jobIndices: groupJobIndices });
+        }
       }
     }
   }
+  return { jobs, sheetGroups };
+}
+
+async function runCaptureJob(job, parallel) {
+  const { w, h, zoom, group, state, suffix, name, primaryFile, primaryReviewFile, primaryIsFull, hasExtraFull, fullFile, fullReviewFile, useMask, meta, candidate } = job;
+  const thumb = flags.has("thumb"), settleBudget = thumb ? 300 : 2000;
+  const fastStatic = !captureMotion && !flags.has("motion") && !flags.has("entry") && !evidence && !thumb && !suppliedOptions.has("wait");
+  const jobReport = [], jobLines = [], jobTargetShots = [];
+  let primaryShot = null, maskedShot = null, entry = null, sharedIssues = null, sharedHints = null, sharedAnimWait = 0;
+
+  const prepare = async () => {
+    clearProblems();
+    await setViewport(w, h, zoom);
+    await open(job.url, Number(opt.wait), { smartWait: fastStatic });
+    let waited = await settleAnimations(settleBudget, { fastFinish: fastStatic });
+    await runSteps(group.steps);
+    waited += await settleAnimations(settleBudget - waited, { fastFinish: fastStatic });
+    return waited;
+  };
+  const runSubItem = async (file, itemMeta, work) => {
+    const cmd = retryItem(file, itemMeta, "", candidate);
+    if (activeSession()) activeSession().retryCommand = cmd;
+    if (!parallel) currentRetryCommand = cmd;
+    let failed = false;
+    const reopened = !parallel && browserNeedsRestart;
+    if (reopened) await restartBrowser();
+    try { await during(file, () => work(reopened)); }
+    catch (error) {
+      if (transportFailure) throw error;
+      jobReport.push({ file, ...itemMeta, failed: true, issues: [...getProblems(), error.message] });
+      jobLines.push(`${file}  ⚠ 失败：${error.message}`); process.exitCode = 1; failed = true;
+      console.error(`shoot：${error.message}`);
+    }
+    progress(file, failed);
+    return !failed;
+  };
+
+  const primaryPath = join(out, primaryFile);
+  const primaryMeta = primaryIsFull && !flags.has("full") ? { ...meta, full: true } : meta;
+  const primaryOk = await runSubItem(primaryFile, primaryMeta, async () => {
+    sharedAnimWait = await prepare();
+    const note = primaryIsFull && !selector ? await fullPageNote() : "";
+    const clip = selector ? await selectorClip() : thumb ? { x: 0, y: 0, width: w, height: h, scale: 0.5 } : null;
+    const shotRes = await screenshot(primaryPath, primaryIsFull, clip);
+    const review = primaryReviewFile ? await captureReviewPack(join(out, primaryReviewFile), { full: primaryIsFull, clipOverride: clip, w, h, zoom, contentSize: shotRes.contentSize }) : null;
+    sharedIssues = await check();
+    sharedHints = thumb ? [] : await lint();
+    entry = { file: primaryFile, ...primaryMeta, ...(thumb ? { thumb: true } : {}), animationWaitMs: sharedAnimWait, issues: sharedIssues, lint: sharedHints, ...(note ? { note } : {}), ...(review ? { review } : {}) };
+    jobLines.push(shotLine(primaryFile, sharedIssues, sharedHints));
+    jobReport.push(entry);
+    primaryShot = { path: primaryPath, label: state || "page" };
+    if (batchMode) jobTargetShots.push({ path: primaryPath, label: [meta.name, state, suffix].filter(Boolean).join(" · ") });
+  });
+
+  if (!primaryOk) {
+    const skipSub = (skipFile, skipMeta) => {
+      const reason = `原截图 ${primaryFile} 失败，无法生成这一项`;
+      jobReport.push({ file: skipFile, ...skipMeta, skipped: true, issues: [reason] });
+      jobLines.push(`${skipFile}  ⚠ 跳过：${reason}`); progress(skipFile, "skipped");
+    };
+    if (hasExtraFull) skipSub(fullFile, { ...meta, full: true });
+    for (const extra of [marks.length && "marked", useMask && "masked", refImage && "compare"].filter(Boolean)) skipSub(`${name}-${extra}.png`, meta);
+    return { jobReport, jobLines, primaryShot, maskedShot, jobTargetShots };
+  }
+
+  // 同一次页面打开内直接连拍整页图，免去重复加载页面。
+  if (hasExtraFull) {
+    const fullMeta = { ...meta, full: true };
+    await runSubItem(fullFile, fullMeta, async (retried) => {
+      if (retried) await prepare();
+      const note = !selector ? await fullPageNote() : "";
+      const shotRes = await screenshot(join(out, fullFile), true, null);
+      const review = fullReviewFile ? await captureReviewPack(join(out, fullReviewFile), { full: true, w, h, zoom, contentSize: shotRes.contentSize }) : null;
+      jobLines.push(shotLine(fullFile, sharedIssues, sharedHints));
+      jobReport.push({ file: fullFile, ...fullMeta, animationWaitMs: sharedAnimWait, issues: sharedIssues, lint: sharedHints, ...(note ? { note } : {}), ...(review ? { review } : {}) });
+    });
+  }
+  if (marks.length) {
+    const markedFile = `${name}-marked.png`;
+    await runSubItem(markedFile, meta, async (retried) => {
+      if (retried) await prepare();
+      try { await mark(); jobLines.push(basename((await screenshot(join(out, markedFile), primaryIsFull, selector ? await selectorClip() : null)).file)); }
+      finally { if (!browserNeedsRestart && !transportFailure) await unmark(); }
+    });
+  }
+  if (useMask) {
+    const maskedFile = `${name}-masked.png`;
+    await runSubItem(maskedFile, meta, async (retried) => {
+      if (retried) await prepare();
+      try {
+        await mask(); await sleep(60);
+        maskedShot = { path: (await screenshot(join(out, maskedFile), primaryIsFull, selector ? await selectorClip() : null)).file, label: state || "page" };
+        jobLines.push(maskedFile);
+      } finally { if (!browserNeedsRestart && !transportFailure) await evaluate(`(document.getElementById("oil-mask")?.remove(), true)`); }
+    });
+  }
+  if (refImage) {
+    const compareFile = `${name}-compare.png`;
+    await runSubItem(compareFile, meta, async () => {
+      const result = await compare(primaryPath, refImage, join(out, compareFile));
+      entry.compare = { file: result.file, overall: result.overall, cells: result.cells };
+      jobLines.push(result.message);
+    });
+  }
+  return { jobReport, jobLines, primaryShot, maskedShot, jobTargetShots };
+}
+
+async function executeCapturePlan(targetEntries, selectedStates, selectedZooms, selectedGroups, useMask, useSheet) {
+  const { jobs, sheetGroups } = planCaptureJobs(targetEntries, selectedStates, selectedZooms, selectedGroups, useMask, useSheet);
+  const laneMap = new Map();
+  for (const job of jobs) {
+    const laneKey = `${job.baseUrl}\0${job.w}x${job.h}\0${job.zoom}`;
+    let lane = laneMap.get(laneKey);
+    if (!lane) laneMap.set(laneKey, lane = []);
+    lane.push(job);
+  }
+  const lanes = [...laneMap.values()];
+  const effectiveConcurrency = workerAttempt === "1" ? 1 : Math.min(maxConcurrency, lanes.length);
+  const results = new Array(jobs.length);
+
+  if (effectiveConcurrency <= 1) {
+    for (const job of jobs) results[job.index] = await runCaptureJob(job, false);
+  } else {
+    const extraSessions = [];
+    try {
+      for (let i = 1; i < effectiveConcurrency; i++) extraSessions.push(await createPageSession({ newWindow: true, isolateContext: true }));
+      let nextLane = 0;
+      await Promise.all([mainSession, ...extraSessions].map(async (sess) => {
+        while (true) {
+          const li = nextLane++;
+          if (li >= lanes.length || transportFailure) break;
+          for (const job of lanes[li]) {
+            if (transportFailure) break;
+            results[job.index] = await sessionStore.run(sess, () => runCaptureJob(job, true));
+          }
+        }
+      }));
+    } finally {
+      await Promise.all(extraSessions.map((sess) => closePageSession(sess)));
+    }
+  }
+
+  // 按规划顺序确定性回填 report、lines 与 targetShots。
+  for (const res of results) {
+    if (!res) continue;
+    report.push(...res.jobReport); lines.push(...res.jobLines); targetShots.push(...res.jobTargetShots);
+  }
+  for (const sg of sheetGroups) {
+    const shots = sg.jobIndices.map((idx) => results[idx]?.primaryShot).filter(Boolean);
+    const masked = sg.jobIndices.map((idx) => results[idx]?.maskedShot).filter(Boolean);
+    activeTarget = sg.candidate;
+    if (shots.length > 1) await item(`${sg.sheetName}.png`, sg.meta, async () => { lines.push(basename(await sheet(shots, join(out, `${sg.sheetName}.png`), sg.w, sg.h))); });
+    else skipped(`${sg.sheetName}.png`, sg.meta, `只收到 ${shots.length} 张成功截图，并排图至少需要 2 张`);
+    if (sg.useMask) {
+      if (masked.length > 1) await item(`${sg.sheetName}-masked.png`, sg.meta, async () => { lines.push(basename(await sheet(masked, join(out, `${sg.sheetName}-masked.png`), sg.w, sg.h))); });
+      else skipped(`${sg.sheetName}-masked.png`, sg.meta, `只收到 ${masked.length} 张成功遮字图，并排图至少需要 2 张`);
+    }
+  }
+}
+
+async function captureBatch(selectedStates, selectedZooms, selectedGroups, useMask, useSheet) {
+  await executeCapturePlan([{ baseUrl: base, candidate: activeTarget }], selectedStates, selectedZooms, selectedGroups, useMask, useSheet);
 }
 async function motionBatch() {
   for (const group of groups.length ? groups : [{ id: "", reportName: "", steps: [] }]) {
@@ -2603,7 +2879,7 @@ async function recording(group, entry, zoom, multipleZooms = false) {
   const meta = { state: states[0], size: `${sizes[0].w}x${sizes[0].h}`, zoom,
     ...((group.reportName || group.id) ? { group: group.reportName || group.id } : {}) };
   await item(file, meta, async () => {
-    problems = [];
+    clearProblems();
     const result = await record(withState(states[0]), sizes[0].w, sizes[0].h, { name, steps: group.steps, entry, zoom });
     lines.push(result.message);
     for (const warning of result.warnings || []) lines.push(`⚠ ${warning}`);
@@ -2611,7 +2887,14 @@ async function recording(group, entry, zoom, multipleZooms = false) {
     if (evidence && result.failed) { report.at(-1).issues.push(result.message); process.exitCode = 1; }
   }, `${opt.frames !== undefined ? ` --frames ${opt.frames}` : ""}${flags.has("record") || opt.frames === undefined ? " --record" : ""}${entry ? " --entry" : ""}`);
 }
-const shotCount = (n, z, g, mask, sheet) => sizes.length * z * g * (n * (1 + Number(mask) + Number(marks.length > 0) + Number(!!refImage)) + (sheet && !flags.has("no-sheet") && n > 1 ? 1 + Number(mask) : 0));
+const shotCount = (n, z, g, mask, sheet) => {
+  let perUnit = 0;
+  for (const sg of sizeGroups) {
+    const shotsPerState = Number(sg.hasViewport) + Number(sg.hasFull);
+    perUnit += n * (shotsPerState + Number(mask) + Number(marks.length > 0) + Number(!!refImage)) + (sheet && !flags.has("no-sheet") && n > 1 ? 1 + Number(mask) : 0);
+  }
+  return perUnit * z * g;
+};
 const batchMask = states.length > 1 || flags.has("mask");
 progressTotal = evidence
   ? (suppliedOptions.has("zoom") ? shotCount(states.length, zooms.length, 1, batchMask, states.length > 1) : shotCount(states.length, 1, 1, batchMask, states.length > 1) + shotCount(1, 1, 1, flags.has("mask"), false)) + Math.max(1, groups.length) + 1 + groups.length
@@ -2625,6 +2908,8 @@ try {
       report.push({ ...result, issues: [] });
       lines.push(`拼图：${result.file}（${result.width}×${result.height}，${result.columns} 列）`);
     });
+  } else if (!evidence && !flags.has("motion") && !captureMotion) {
+    await executeCapturePlan(targets.map((candidate, index) => ({ baseUrl: bases[index], candidate })), states.map((_, i) => i), zooms, groups.length ? groups : [{ id: "", reportName: "", steps: [] }], flags.has("mask"), flags.has("sheet"));
   } else {
     for (const [index, candidate] of targets.entries()) {
       base = bases[index]; activeTarget = candidate;
@@ -2649,13 +2934,13 @@ try {
         } else await captureBatch(states.map((_, i) => i), zooms, groups.length ? groups : [{ id: "", reportName: "", steps: [] }], flags.has("mask"), flags.has("sheet"));
       }
     }
-    if (autoSheet) {
-      if (targetShots.length > 1) await item("sheet.png", {}, async () => {
-        const result = await composeImages(targetShots, join(out, "sheet.png"), targetShots.length);
-        report.push({ ...result, issues: [] }); lines.push("sheet.png");
-      });
-      else skipped("sheet.png", {}, `只收到 ${targetShots.length} 张成功截图，并排图至少需要 2 张`);
-    }
+  }
+  if (!stitching && autoSheet) {
+    if (targetShots.length > 1) await item("sheet.png", {}, async () => {
+      const result = await composeImages(targetShots, join(out, "sheet.png"), targetShots.length);
+      report.push({ ...result, issues: [] }); lines.push("sheet.png");
+    });
+    else skipped("sheet.png", {}, `只收到 ${targetShots.length} 张成功截图，并排图至少需要 2 张`);
   }
 } catch (error) { if (!transportFailure) console.error(`shoot：${error.message}`); process.exitCode = 1; }
 writeFileSync(join(out, "report.json"), JSON.stringify(report, null, 2));
