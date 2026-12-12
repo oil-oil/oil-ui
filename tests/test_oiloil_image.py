@@ -42,6 +42,7 @@ class OiloilImageTests(unittest.TestCase):
                         'size': '1K', 'usage': {'credits': 7, 'balance': 93}}
         self.request_status = {'request_id': 'req-test', 'state': 'completed', 'credits': 7, 'run_id': None}
         self.raw = None
+        self.credits_balance = 93
         self.response_headers = {}
         self.disconnect = self.hang = self.redirect = False
         self.before_response = None
@@ -64,7 +65,7 @@ class OiloilImageTests(unittest.TestCase):
                     owner.before_response()
                 default = (owner.request_status if self.command == 'GET' and self.path.startswith('/v1/requests/')
                            else {'skills': {'oil-ui-pro': {'latest': '99.0.0'}}} if self.path == '/gallery/api/store/versions'
-                           else {'balance': 93} if self.command == 'GET' else owner.payload)
+                           else {'balance': owner.credits_balance} if self.command == 'GET' else owner.payload)
                 data = (owner.raw if owner.raw is not None else json.dumps(default)).encode('utf-8')
                 self.send_response(307 if owner.redirect else owner.status)
                 if owner.redirect:
@@ -300,10 +301,9 @@ class OiloilImageTests(unittest.TestCase):
                 self.assertEqual(body['reference_image'], f'data:{mime};base64,{base64.b64encode(data).decode()}')
 
     def test_invalid_reference_and_local_output_fail_before_request(self):
-        (self.cwd / 'large.png').write_bytes(PNG + b'\0' * (2 * 1024 * 1024))
         (self.cwd / 'invalid.png').write_bytes(b'<not an image>')
         (self.cwd / 'blocked').write_text('file', encoding='utf-8')
-        for args, code in ((['--ref', 'large.png'], 2), (['--ref', 'invalid.png'], 2),
+        for args, code in ((['--ref', 'invalid.png'], 2),
                            (['--ref', 'missing.png'], 1), (['--ref', '.'], 2),
                            (['--out', 'blocked/file.png'], 1), (['--out', str(self.cwd)], 2)):
             with self.subTest(args=args):
@@ -1011,6 +1011,161 @@ fs.rename = async (oldPath, newPath) => {
         self.assertEqual(self.call('balance', '--json').returncode, 2)
         self.assertEqual(self.call('preflight', 'extra').returncode, 2)
 
+
+    def _write_png(self, name, width, height, rgba):
+        import struct, zlib
+        def chunk(tag, data):
+            c = struct.pack('>I', len(data)) + tag + data
+            return c + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+        raw = b''.join(b'\x00' + bytes(rgba) * width for _ in range(height))
+        png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0))
+               + chunk(b'IDAT', zlib.compress(raw, 0)) + chunk(b'IEND', b''))
+        # pad with a tEXt chunk so the file exceeds 2 MiB while remaining a valid PNG
+        pad = b'x' * (2 * 1024 * 1024)
+        png = png[:-12] + chunk(b'tEXt', b'pad\x00' + pad) + png[-12:]
+        f = self.cwd / name; f.write_bytes(png); return f
+
+    def test_reference_over_limit_auto_transcodes_and_alpha_to_webp(self):
+        # opaque >2MiB -> JPEG <=2MiB
+        f = self._write_png('big-opaque.png', 64, 64, (200, 40, 40, 255))
+        self.assertGreater(f.stat().st_size, 2 * 1024 * 1024)
+        result = self.call('image', '<改>', '--ref', str(f))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ref = self.requests[-1]['body']['reference_image']
+        self.assertTrue(ref.startswith('data:image/jpeg;base64,'), ref[:40])
+        self.assertLessEqual(len(base64.b64decode(ref.split(',',1)[1])), 2 * 1024 * 1024)
+        # alpha >2MiB -> WebP
+        self.requests.clear()
+        f2 = self._write_png('big-alpha.png', 64, 64, (40, 200, 40, 128))
+        result = self.call('image', '<改>', '--ref', str(f2))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ref2 = self.requests[-1]['body']['reference_image']
+        self.assertTrue(ref2.startswith('data:image/webp;base64,'), ref2[:40])
+        self.assertLessEqual(len(base64.b64decode(ref2.split(',',1)[1])), 2 * 1024 * 1024)
+
+    def test_preflight_host_image_route_matrix(self):
+        cases = [
+            ('oiloil', True, 93, 'yes', 'oiloil'),
+            ('oiloil', True, 2, 'yes', 'host'),
+            ('oiloil', True, 2, 'no', 'prompt-only'),
+            ('oiloil', False, None, 'yes', 'host'),
+            ('oiloil', False, None, 'no', 'prompt-only'),
+            ('host', True, 93, 'yes', 'host'),
+            ('host', True, 93, 'no', 'ask'),
+            ('host', True, 1, 'no', 'prompt-only'),
+            ('host', False, None, 'yes', 'host'),
+            ('host', False, None, 'no', 'prompt-only'),
+            ('unset', True, 93, 'yes', 'ask'),
+            ('unset', True, 93, 'no', 'ask'),
+            ('unset', False, None, 'yes', 'host'),
+            ('unset', False, None, 'no', 'prompt-only'),
+            ('unset', True, 1, 'yes', 'host'),
+            ('unset', True, 1, 'no', 'prompt-only'),
+        ]
+        for pref, logged, bal, host, expected in cases:
+            with self.subTest(pref=pref, logged=logged, bal=bal, host=host):
+                self.call('pref', 'clear')
+                if pref != 'unset': self.assertEqual(self.call('pref', 'set', pref).returncode, 0)
+                env = dict(self.env)
+                if not logged: env['OIL_TOKEN'] = ''
+                self.credits_balance = 93 if bal is None else bal
+                r = subprocess.run([NODE, str(SCRIPT), 'preflight', '--host-image', host, '--json'], cwd=self.cwd, env=env, capture_output=True, text=True, timeout=15, encoding='utf-8')
+                self.assertEqual(r.returncode, 0, r.stderr)
+                data = json.loads(r.stdout)
+                self.assertEqual(data['pref'], pref)
+                self.assertEqual(data.get('route'), expected, data)
+                self.assertIn('notice', data)
+                if pref == 'host' and host == 'no' and expected == 'ask':
+                    self.assertIn('未确认前不要生成', data['notice'])
+                self.credits_balance = 93
+        self.call('pref', 'set', 'oiloil')
+        r = self.call('preflight', '--host-image', 'yes')
+        self.assertIn('生图路由：oiloil', r.stdout)
+        self.assertEqual(self.call('preflight', '--host-image', 'maybe', '--json').returncode, 2)
+        self.assertEqual(self.call('balance', '--host-image', 'yes').returncode, 2)
+
+    def test_compute_route_full_matrix_via_node_import(self):
+        script = "import {computeRoute} from './scripts/oiloil-image.mjs'; const B=(b)=>({status:'ok',balance:b}); const cases=[['oiloil',true,B(93),'yes','oiloil'],['oiloil',true,B(93),'no','oiloil'],['oiloil',true,B(3),'yes','oiloil'],['oiloil',true,B(2),'yes','host'],['oiloil',true,B(2),'no','prompt-only'],['oiloil',false,null,'yes','host'],['oiloil',false,null,'no','prompt-only'],['host',true,B(93),'yes','host'],['host',true,B(93),'no','ask'],['host',true,B(1),'no','prompt-only'],['host',false,null,'yes','host'],['host',false,null,'no','prompt-only'],['unset',true,B(93),'yes','ask'],['unset',true,B(93),'no','ask'],['unset',false,null,'yes','host'],['unset',false,null,'no','prompt-only'],['unset',true,B(1),'yes','host'],['unset',true,B(1),'no','prompt-only']]; let bad=[]; for(const [p,li,b,h,exp] of cases){const got=computeRoute(p,{loggedIn:li,balance:b,hostImage:h}); if(got.route!==exp) bad.push([p,li,b,h,exp,got]); if(exp==='ask'&&li&&b&&h==='yes'&&!/pref set/.test(got.notice)) bad.push(['notice',p,got.notice]); if(exp==='host'&&p==='oiloil'&&!got.notice) bad.push(['notice-host-fallback',p]); if(p==='host'&&exp==='ask'&&!/未确认前不要生成/.test(got.notice)) bad.push(['host-ask-notice',got.notice]);} console.log(JSON.stringify(bad)); process.exit(bad.length?1:0);"
+        r = subprocess.run([NODE, '--input-type=module', '-e', script], cwd=ROOT, capture_output=True, text=True, timeout=15, encoding='utf-8')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(json.loads(r.stdout), [])
+
+    def test_reference_tall_image_scales_by_long_edge(self):
+        # 600x2400 tall noisy PNG >2MiB: long-edge 1536 => width 384, height 1536 must really happen when needed.
+        # Use random-ish incompressible pixels via zlib level 0 rows.
+        import struct, zlib, random
+        rnd = random.Random(42)
+        width, height = 600, 2400
+        def chunk(tag, data):
+            c = struct.pack('>I', len(data)) + tag + data
+            return c + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+        raw = b''.join(b'\x00' + bytes(rnd.randrange(256) for _ in range(width*4)) for _ in range(height))
+        png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0))
+               + chunk(b'IDAT', zlib.compress(raw, 0)) + chunk(b'IEND', b''))
+        f = self.cwd / 'tall.png'; f.write_bytes(png)
+        result = self.call('image', '<改>', '--ref', str(f))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ref = self.requests[-1]['body']['reference_image']
+        out = base64.b64decode(ref.split(',',1)[1])
+        self.assertLessEqual(len(out), 2*1024*1024)
+        # decode dims cheaply: JPEG SOF or WebP header via node? Use PNG dimension check only if png; for jpeg parse SOF
+        parsed=None
+        if out[:4]==b'RIFF' and out[8:12]==b'WEBP':
+            # VP8X: 24-bit w-1/h-1 LE at 24/27; VP8 lossy: after frame tag, 14bit dims at 26..
+            if out[12:16]==b'VP8X':
+                parsed=(int.from_bytes(out[24:27],'little')+1, int.from_bytes(out[27:30],'little')+1)
+            elif out[12:16]==b'VP8 ':
+                parsed=((out[26] | (out[27]<<8)) & 0x3fff, (out[28] | (out[29]<<8)) & 0x3fff)
+        if out[:2]==b'\xff\xd8':
+            i=2
+            while i < len(out)-9:
+                if out[i]!=0xff: i+=1; continue
+                m=out[i+1]
+                if m in (0xc0,0xc1,0xc2): parsed=(struct.unpack('>H',out[i+7:i+9])[0], struct.unpack('>H',out[i+5:i+7])[0]); break
+                i+=2+struct.unpack('>H',out[i+2:i+4])[0]
+        self.assertIsNotNone(parsed, ref[:60])
+        self.assertLessEqual(max(parsed), 1536, parsed)
+        self.assertLess(parsed[0], width, f"width must shrink for tall image, got {parsed}")
+
+    def test_reference_transcode_failure_reports_reason_not_read_error(self):
+        import struct, zlib
+        def chunk(tag, data):
+            c = struct.pack('>I', len(data)) + tag + data
+            return c + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+        png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 8000, 6000, 8, 6, 0, 0, 0))
+               + chunk(b'IDAT', zlib.compress(b'\x00' + b'x'*100)) + chunk(b'tEXt', b'p\x00' + b'x'*(2*1024*1024)) + chunk(b'IEND', b''))
+        f = self.cwd / 'broken-big.png'; f.write_bytes(png)
+        env = dict(self.env, CHROME_PATH=str(self.cwd / 'no-such-chrome'))
+        result = subprocess.run([NODE, str(SCRIPT), 'image', '<改>', '--ref', str(f)], cwd=self.cwd, env=env, capture_output=True, text=True, timeout=30, encoding='utf-8')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('自动转码失败', result.stderr, result.stderr)
+        self.assertNotIn('无法读取参考图', result.stderr)
+        self.assertEqual(self.requests, [])
+
+    def test_reference_oversize_after_transcode_exits_2(self):
+        # 以同样本直接验证 prep 限字节分支的 oversize 返回，再用真实 CLI（小阈值副本）验证退出码 2
+        import struct, zlib, random, shutil
+        rnd = random.Random(7)
+        width, height = 800, 800
+        def chunk(tag, data):
+            c = struct.pack('>I', len(data)) + tag + data
+            return c + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+        raw = b''.join(bytes([0]) + bytes(rnd.randrange(256) for _ in range(width*4)) for _ in range(height))
+        png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0))
+               + chunk(b'IDAT', zlib.compress(raw, 0)) + chunk(b'IEND', b''))
+        f = self.cwd / 'oversize.png'; f.write_bytes(png)
+        self.assertGreater(f.stat().st_size, 64 * 1024)
+        # 副本中把 MAX_REF 缩小到 64KiB：任何真实图片在 1024 档都不可能压到该阈值下，稳定触发 oversize 分支
+        stubdir = self.cwd / 'stub-skill'; stubdir.mkdir()
+        src = SCRIPT.read_text(encoding='utf-8')
+        self.assertIn('const MAX_REF = 2 * 1024 * 1024;', src)
+        (stubdir / 'oiloil-image.mjs').write_text(src.replace('const MAX_REF = 2 * 1024 * 1024;', 'const MAX_REF = 64 * 1024;'), encoding='utf-8')
+        shutil.copy(ROOT / 'scripts' / 'prep-image.mjs', stubdir / 'prep-image.mjs')
+        shutil.copy(ROOT / 'scripts' / 'chrome.mjs', stubdir / 'chrome.mjs')
+        result = self.call('image', '<改>', '--ref', str(f), script=stubdir / 'oiloil-image.mjs')
+        self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
+        self.assertIn('自动转码后仍超限', result.stderr)
+        self.assertEqual(self.requests, [])
 
 if __name__ == '__main__':
     unittest.main()

@@ -638,12 +638,12 @@ async function resolveIIIF(item, opts) {
 }
 // Final picks get the same look fields and a PNG, measured on the files the page will use.
 async function localSheet(records, dir) {
-  const cells = [];
-  for (const r of records) {
-    const src = r.poster ?? (r.video ? null : r.saved); if (!src) continue;
-    try { r.look = await lookAt(src, await inspect(src, { ffprobe: true }, false)); cells.push({ src, top: `${r.ref ?? 'URL'}  ${r.use}  ${r.width && r.height ? `${r.width}x${r.height}` : ''}`, bottom: path.basename(r.saved) }); }
+  const results = await pool(records, async r => {
+    const src = r.poster ?? (r.video ? null : r.saved); if (!src) return;
+    try { r.look = await lookAt(src, r.poster ? await inspect(src, { ffprobe: true }, false) : r); return { src, top: `${r.ref ?? 'URL'}  ${r.use}  ${r.width && r.height ? `${r.width}x${r.height}` : ''}`, bottom: path.basename(r.saved) }; }
     catch (e) { r.warnings.push(`look 失败：${e.message}`); }
-  }
+  });
+  const cells = results.map(r => r.value).filter(Boolean);
   return cells.length ? (await contactSheet(cells, path.join(dir, 'sheet.png'))).file : undefined;
 }
 async function runFetch(items, opts) {
@@ -651,20 +651,25 @@ async function runFetch(items, opts) {
   await fs.mkdir(opts.dir, { recursive: true });
   const tools = { ffmpeg: await hasTool('ffmpeg'), ffprobe: await hasTool('ffprobe') };
   const tasks = [], errors = [], records = [];
-  for (let item of items) {
-    try {
-      if (!item.directUrl && item.kind === 'texture') item = await resolveTexture(item, opts);
-      else if (!item.directUrl && item.provider === 'nasa') item = await resolveNasa(item, opts);
-      else if (!item.directUrl && item.iiifInfoUrl) item = await resolveIIIF(item, opts);
-      if (item.kind === 'texture' && !item.directUrl) {
-        for (const map of opts.maps) {
-          const file = item.textureMaps[map];
-          if (!file) { errors.push({ ref: item.ref, map, message: `没有可用 ${map} JPG` }); continue; }
-          tasks.push({ item, map, url: file.url, expected: file });
-        }
-      } else tasks.push({ item, url: item.directUrl ?? item.videoUrl ?? item.imageUrl });
-    } catch (e) { errors.push({ ref: item.ref, message: e.message }); }
-  }
+  const resolved = await pool(items, async item => {
+    const itemTasks = [], itemErrors = [];
+    let resolvedItem = item;
+    if (!resolvedItem.directUrl && resolvedItem.kind === 'texture') resolvedItem = await resolveTexture(resolvedItem, opts);
+    else if (!resolvedItem.directUrl && resolvedItem.provider === 'nasa') resolvedItem = await resolveNasa(resolvedItem, opts);
+    else if (!resolvedItem.directUrl && resolvedItem.iiifInfoUrl) resolvedItem = await resolveIIIF(resolvedItem, opts);
+    if (resolvedItem.kind === 'texture' && !resolvedItem.directUrl) {
+      for (const map of opts.maps) {
+        const file = resolvedItem.textureMaps[map];
+        if (!file) { itemErrors.push({ ref: resolvedItem.ref, map, message: `没有可用 ${map} JPG` }); continue; }
+        itemTasks.push({ item: resolvedItem, map, url: file.url, expected: file });
+      }
+    } else itemTasks.push({ item: resolvedItem, url: resolvedItem.directUrl ?? resolvedItem.videoUrl ?? resolvedItem.imageUrl });
+    return { tasks: itemTasks, errors: itemErrors };
+  });
+  resolved.forEach((r, i) => {
+    if (r.status === 'rejected') errors.push({ ref: items[i].ref, message: r.reason.message });
+    else { tasks.push(...r.value.tasks); errors.push(...r.value.errors); }
+  });
   const settled = await pool(tasks, async ({ item, map, url, expected }) => {
     const temp = path.join(opts.dir, `.${randomUUID()}.part`); let result;
     try {
