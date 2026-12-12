@@ -72,9 +72,9 @@ export function createChrome({ timeoutMs = ms => ms, prefix = "oil-browser-", la
     const closed = ws?.readyState === WebSocket.OPEN ? await closeBrowser(ws) : false;
     if (chrome && chrome.exitCode === null && chrome.signalCode === null) await new Promise((ok) => {
       const timer = setTimeout(() => { chrome.kill("SIGKILL"); ok(); }, 3000);
-      chrome.once("close", () => { clearTimeout(timer); ok(); }); chrome.kill();
+      chrome.once("close", () => { clearTimeout(timer); ok(); }); chrome.kill(closed ? "SIGKILL" : "SIGTERM");
     });
-    removeProfile(closed);
+    removeProfile(false);
   }
   async function launchChrome() {
     profile = mkdtempSync(join(tmpdir(), prefix)); handedOff = false;

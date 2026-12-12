@@ -52,7 +52,7 @@ class SimpleRGBAImage:
         self._pixels = pixels
 
     @classmethod
-    def open_bytes(cls, data: bytes) -> "SimpleRGBAImage":
+    def open_bytes(cls, data: bytes, rows=None) -> "SimpleRGBAImage":
         if data[:8] != b"\x89PNG\r\n\x1a\n":
             raise ValueError("当前环境未安装 Pillow，仅支持读取 PNG；请提供 PNG 或安装 Pillow")
         pos = 8
@@ -84,6 +84,14 @@ class SimpleRGBAImage:
         bpp = channels
         stride = width * bpp
         raw = zlib.decompress(bytes(idat))
+        real_height = height
+        if rows is not None:
+            if isinstance(rows, bool) or not isinstance(rows, int) or rows < 0:
+                raise ValueError("rows 必须是非负整数")
+            # 纯量框/局部取色快路径：仍完整校验压缩流与每行滤波类型，只还原到最深采样行
+            if len(raw) != height * (stride + 1) or any(v > 4 for v in raw[:: stride + 1]):
+                raise ValueError("PNG scanlines")
+            height = min(height, rows)
         recon = bytearray(height * stride)
         in_pos = 0
         for y in range(height):
@@ -127,7 +135,7 @@ class SimpleRGBAImage:
                 r, g, b = palette[idx] if idx < len(palette) else (0, 0, 0)
                 alpha = trns[idx] if idx < len(trns) else 255
                 pixels.append((r, g, b, alpha))
-        return cls(width, height, pixels)
+        return cls(width, real_height, pixels)
 
     def getpixel(self, xy: tuple[int, int]) -> tuple[int, int, int, int]:
         x, y = xy
@@ -274,7 +282,20 @@ def measure_data(
     source = (base_dir / data["reference"]).resolve()
     if not source.is_file():
         raise ValueError(f"参考图不存在：{source}")
-    im = load_rgba(source)
+    def _valid_box(b):
+        return isinstance(b, list) and len(b) == 4 and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in b)
+    _regs = data.get("regions", [])
+    fast = (
+        not out and Image is None and set(data) <= {"reference", "regions", "css_viewport_width"}
+        and isinstance(_regs, list)
+        and all(isinstance(r, dict) and r.get("kind") in ("color", "box") and (r.get("kind") != "color" or _valid_box(r.get("box"))) for r in _regs)
+        and not data.get("vertical_scans") and not data.get("expected")
+    )
+    if fast:
+        rows = max((r["box"][1] + r["box"][3] for r in data.get("regions", []) if r.get("kind") == "color"), default=0)
+        im = SimpleRGBAImage.open_bytes(source.read_bytes(), rows)
+    else:
+        im = load_rgba(source)
     css_width = data.get("css_viewport_width")
     factor = positive(css_width, "css_viewport_width") / im.width if css_width is not None else None
     regions = []

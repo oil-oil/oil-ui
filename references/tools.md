@@ -51,6 +51,7 @@ node <skill>/scripts/shoot.mjs index.html --size desktop,desktop:full,mobile --r
 | 给用户指出问题：在元素上画框、标编号 | `--mark "1=.page-head .btn; 2=.toggle-row"` |
 | 看清一段过渡 | `--frames 8 --steps "click .open"`，只出带时间的序列图；录屏条件见上文 |
 | 把几张图拼成一张对比图，不需要页面 | `--stitch a.png --label 修改前 --stitch b.png --label 修改后` |
+| 把页面与参考稿并排比差异 | `--size <与参考图同逻辑尺寸> --compare ref.png`（参考图是整页长图时用 `--size desktop:full` 单独跑；不要拿长图同时比手机与 900px 首屏） |
 | 按共有元素统一比例并裁同一区域 | `--stitch a.png --match-width 240 --stitch b.png --match-width 300 --crop "0,0,800,600"`；以首图元素宽为准，裁切坐标在统一比例后；已知倍数时各图改用 `--scale`，完整写法见 `--help` |
 
 用真实视图或命名动作组合批，生成具名 PNG 和单份 `report.json`（两者合用时每视图跑全套动作）。交互须从真实入口走到结果并验证刷新读回与失败恢复，不能执行则写明未验证。完整动作见 `--help`，拿不准先加 `--dry-run`。
@@ -99,3 +100,4 @@ node <skill>/scripts/curate-media.mjs fetch T2 --maps all --resolution 1k --dir 
 方向探索阶段的首屏不做交互，用不到这一节；选定方向后做完整页面时再用。存量项目优先沿用已安装的组件库、图标库、样式体系与技术栈。新建项目按用户约束、技术栈和主要交互选择组件基础，原生控件、轻量基础组件或完整组件库均可，不强制引入完整库；已有工程或交付约定优先于下面的独立 HTML 小样做法。
 
 独立小样不额外引入构建链，用原生脚本或轻量库实现真实的筛选、切换与详情交互。正式入口 HTML 的本地依赖放到同目录的 `vendor/` 再引用，过程小样及其依赖才放任务目录。
+\n`--compare` 只对每个尺寸的**主截图**比对（不含 `desktop:full` 附带的整页图）；参考图与目标尺寸不匹配时只比重叠部分并在结果里提示高度差。需要整页对照时单独跑 `--size desktop:full --compare <长图>`。

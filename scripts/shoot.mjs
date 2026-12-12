@@ -1691,7 +1691,13 @@ async function screenshot(file, full, clipOverride = null) {
     ({ contentSize } = await cdp("Page.getLayoutMetrics"));
     clip = { x: 0, y: 0, width: Math.ceil(contentSize.width), height: Math.ceil(contentSize.height), scale: 1 };
   }
-  const { data } = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: !!full || !!clip, ...(clip ? { clip } : {}) });
+  let data;
+  try {
+    ({ data } = await cdp("Page.captureScreenshot", { format: "png", optimizeForSpeed: true, captureBeyondViewport: !!full || !!clip, ...(clip ? { clip } : {}) }));
+  } catch (e) {
+    if (!/optimizeForSpeed|unknown|invalid|unsupported/i.test(String(e?.message || e))) throw e;
+    ({ data } = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: !!full || !!clip, ...(clip ? { clip } : {}) }));
+  }
   writeFileSync(file, Buffer.from(data, "base64"));
   return { file, contentSize };
 }
@@ -2091,7 +2097,8 @@ async function composeImages(items, file, columns, crop = null) {
         sourceCrop: { x: region.x / scale, y: region.y / scale, width: region.width / scale, height: region.height / scale } };
     });
     const widest = Math.max(...regions.map((region) => region.width));
-    const cell = Math.ceil(Math.min(640, Math.max(items.some((item) => item.label) ? 160 : 1, widest)));
+    const originalWidth = columns === 1 && !normalized;
+    const cell = Math.ceil(originalWidth ? Math.max(items.some((item) => item.label) ? 160 : 1, widest) : Math.min(640, Math.max(items.some((item) => item.label) ? 160 : 1, widest)));
     // A single preview factor preserves the declared relationship, even for different image widths.
     const commonFit = Math.min(1, cell / widest);
     columns = Math.min(columns, images.length);

@@ -216,5 +216,172 @@ return {width:c.width,height:c.height,points:${process.argv[2]}.map(p=>Array.fro
         self.assertEqual(len(data['files']), 1)
 
 
+@unittest.skipUnless(NODE and BROWSER, 'Node and Chrome/Chromium/Edge are required')
+class OiloilImageReferenceBrowserTests(unittest.TestCase):
+    """Browser-backed --ref auto-transcode tests for scripts/oiloil-image.mjs (runs in browser CI matrix)."""
+
+    def setUp(self):
+        import base64
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+
+        self.oiloil_script = ROOT / 'scripts/oiloil-image.mjs'
+        self.temp = tempfile.TemporaryDirectory(prefix='oil-image-ref-browser-中文 #%-')
+        self.addCleanup(self.temp.cleanup)
+        self.cwd = Path(self.temp.name).resolve()
+        self.env = dict(os.environ)
+        for key in ('OIL_TOKEN', 'OIL_API', 'OIL_IMAGE_API', 'XDG_CONFIG_HOME', 'APPDATA', 'NODE_OPTIONS'):
+            self.env.pop(key, None)
+        self.env.update(
+            OIL_TOKEN='fake-test-token',
+            XDG_CONFIG_HOME=str(self.cwd / 'config'),
+            APPDATA=str(self.cwd / 'config'),
+            TMPDIR=str(self.cwd),
+            TMP=str(self.cwd),
+            TEMP=str(self.cwd),
+            OIL_API='https://ui.oiloil.org',
+        )
+        if BROWSER:
+            self.env['CHROME_PATH'] = BROWSER
+        self.requests = []
+        tiny_png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=')
+        payload = {'image': {'mime_type': 'image/png', 'data': base64.b64encode(tiny_png).decode()},
+                   'size': '1K', 'usage': {'credits': 7, 'balance': 93}}
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def serve(self):
+                body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+                owner.requests.append({'path': self.path, 'method': self.command,
+                                       'headers': dict(self.headers), 'body': json.loads(body) if body else None})
+                data = json.dumps(payload).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', len(data))
+                self.end_headers()
+                try:
+                    self.wfile.write(data)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            do_POST = do_GET = serve
+
+            def log_message(self, *_):
+                pass
+
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.02}, daemon=True)
+        self.thread.start()
+        self.env['OIL_IMAGE_API'] = f'http://127.0.0.1:{self.server.server_port}///'
+        self.addCleanup(self._stop_server)
+
+    def _stop_server(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+    def call(self, *args, script=None):
+        result = subprocess.run([NODE, str(script or self.oiloil_script), *args], cwd=self.cwd, env=self.env,
+                                capture_output=True, text=True, encoding='utf-8', timeout=120)
+        for token in ('fake-test-token', 'config-test-token'):
+            self.assertNotIn(token, result.stdout + result.stderr)
+        self.assertNotIn('at async ', result.stderr)
+        self.assertNotIn('file://', result.stderr)
+        return result
+
+    def _write_padded_png(self, name, width, height, rgba):
+        def chunk(tag, data):
+            c = struct.pack('>I', len(data)) + tag + data
+            return c + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+        raw = b''.join(b'\x00' + bytes(rgba) * width for _ in range(height))
+        data = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0))
+                + chunk(b'IDAT', zlib.compress(raw, 0)) + chunk(b'IEND', b''))
+        pad = b'x' * (2 * 1024 * 1024)
+        data = data[:-12] + chunk(b'tEXt', b'pad\x00' + pad) + data[-12:]
+        f = self.cwd / name
+        f.write_bytes(data)
+        return f
+
+    def test_reference_over_limit_auto_transcodes_and_alpha_to_webp(self):
+        import base64
+        f = self._write_padded_png('big-opaque.png', 64, 64, (200, 40, 40, 255))
+        self.assertGreater(f.stat().st_size, 2 * 1024 * 1024)
+        result = self.call('image', '<改>', '--ref', str(f))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ref = self.requests[-1]['body']['reference_image']
+        self.assertTrue(ref.startswith('data:image/jpeg;base64,'), ref[:40])
+        self.assertLessEqual(len(base64.b64decode(ref.split(',', 1)[1])), 2 * 1024 * 1024)
+        self.requests.clear()
+        f2 = self._write_padded_png('big-alpha.png', 64, 64, (40, 200, 40, 128))
+        result = self.call('image', '<改>', '--ref', str(f2))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ref2 = self.requests[-1]['body']['reference_image']
+        self.assertTrue(ref2.startswith('data:image/webp;base64,'), ref2[:40])
+        self.assertLessEqual(len(base64.b64decode(ref2.split(',', 1)[1])), 2 * 1024 * 1024)
+
+    def test_reference_tall_image_scales_by_long_edge(self):
+        import base64, random
+        rnd = random.Random(42)
+        width, height = 600, 2400
+        def chunk(tag, data):
+            c = struct.pack('>I', len(data)) + tag + data
+            return c + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+        raw = b''.join(b'\x00' + bytes(rnd.randrange(256) for _ in range(width * 4)) for _ in range(height))
+        data = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0))
+                + chunk(b'IDAT', zlib.compress(raw, 0)) + chunk(b'IEND', b''))
+        f = self.cwd / 'tall.png'
+        f.write_bytes(data)
+        result = self.call('image', '<改>', '--ref', str(f))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ref = self.requests[-1]['body']['reference_image']
+        out = base64.b64decode(ref.split(',', 1)[1])
+        self.assertLessEqual(len(out), 2 * 1024 * 1024)
+        parsed = None
+        if out[:4] == b'RIFF' and out[8:12] == b'WEBP':
+            if out[12:16] == b'VP8X':
+                parsed = (int.from_bytes(out[24:27], 'little') + 1, int.from_bytes(out[27:30], 'little') + 1)
+            elif out[12:16] == b'VP8 ':
+                parsed = ((out[26] | (out[27] << 8)) & 0x3fff, (out[28] | (out[29] << 8)) & 0x3fff)
+        if out[:2] == b'\xff\xd8':
+            i = 2
+            while i < len(out) - 9:
+                if out[i] != 0xff:
+                    i += 1
+                    continue
+                m = out[i + 1]
+                if m in (0xc0, 0xc1, 0xc2):
+                    parsed = (struct.unpack('>H', out[i + 7:i + 9])[0], struct.unpack('>H', out[i + 5:i + 7])[0])
+                    break
+                i += 2 + struct.unpack('>H', out[i + 2:i + 4])[0]
+        self.assertIsNotNone(parsed, ref[:60])
+        self.assertLessEqual(max(parsed), 1536, parsed)
+        self.assertLess(parsed[0], width, f"width must shrink for tall image, got {parsed}")
+
+    def test_reference_oversize_after_transcode_exits_2(self):
+        import random
+        rnd = random.Random(7)
+        width, height = 800, 800
+        def chunk(tag, data):
+            c = struct.pack('>I', len(data)) + tag + data
+            return c + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+        raw = b''.join(bytes([0]) + bytes(rnd.randrange(256) for _ in range(width * 4)) for _ in range(height))
+        data = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0))
+                + chunk(b'IDAT', zlib.compress(raw, 0)) + chunk(b'IEND', b''))
+        f = self.cwd / 'oversize.png'
+        f.write_bytes(data)
+        self.assertGreater(f.stat().st_size, 64 * 1024)
+        stubdir = self.cwd / 'stub-skill'
+        stubdir.mkdir()
+        src = self.oiloil_script.read_text(encoding='utf-8')
+        self.assertIn('const MAX_REF = 2 * 1024 * 1024;', src)
+        (stubdir / 'oiloil-image.mjs').write_text(src.replace('const MAX_REF = 2 * 1024 * 1024;', 'const MAX_REF = 64 * 1024;'), encoding='utf-8')
+        shutil.copy(ROOT / 'scripts' / 'prep-image.mjs', stubdir / 'prep-image.mjs')
+        shutil.copy(ROOT / 'scripts' / 'chrome.mjs', stubdir / 'chrome.mjs')
+        result = self.call('image', '<改>', '--ref', str(f), script=stubdir / 'oiloil-image.mjs')
+        self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
+        self.assertIn('自动转码后仍超限', result.stderr)
+        self.assertEqual(self.requests, [])
+
+
 if __name__ == '__main__':
     unittest.main()

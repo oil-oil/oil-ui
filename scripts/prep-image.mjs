@@ -172,7 +172,7 @@ export async function renderImage(data, opts) {
     if (a < 255) alpha = true;
     if (a && opts.trim) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   }
-  if (alpha && opts.format === 'jpeg') throw new Error('图片含透明像素；改用 --format webp 或 --format png 后重跑');
+  if (alpha && opts.format === 'jpeg' && !Number.isFinite(opts.maxBytes)) throw new Error('图片含透明像素；改用 --format webp 或 --format png 后重跑');
   if (!opts.trim) { x0 = 0; y0 = 0; x1 = width - 1; y1 = height - 1; }
   else if (x1 < 0) throw new Error('整张图片完全透明，无法裁边；去掉 --trim 或提供有内容的图片');
   let w = x1 - x0 + 1, h = y1 - y0 + 1;
@@ -181,6 +181,31 @@ export async function renderImage(data, opts) {
     x0 += Math.round((w - cw) * opts.focus[0]); y0 += Math.round((h - ch) * opts.focus[1]); w = cw; h = ch;
   }
   const cropped = make(w, h); cropped.getContext('2d').drawImage(source, x0, y0, w, h, 0, 0, w, h); source.width = source.height = 1; source = cropped;
+  if (Number.isFinite(opts.maxBytes)) {
+    // 限字节单产物（oiloil --ref 复用）：一次解码/扫 alpha 后按原宽→1536→1024、JPEG→WebP×0.88/0.80/0.70 顺序试到首个 ≤maxBytes
+    for (const edge of [...new Set([Math.max(w, h), 1536, 1024])]) {
+      if (edge > Math.max(w, h)) continue;
+      const tw = Math.max(1, Math.round(w * edge / Math.max(w, h)));
+      const th = Math.max(1, Math.round(h * tw / w));
+      let c = source;
+      while (c.width > tw * 2) {
+        const next = make(Math.max(tw, Math.round(c.width / 2)), Math.max(th, Math.round(c.height / 2)));
+        const cx = next.getContext('2d'); cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high'; cx.drawImage(c, 0, 0, next.width, next.height);
+        if (c !== source) c.width = c.height = 1; c = next;
+      }
+      const dest = make(tw, th), dc = dest.getContext('2d'); dc.imageSmoothingEnabled = true; dc.imageSmoothingQuality = 'high'; dc.drawImage(c, 0, 0, tw, th);
+      for (const fmt of (alpha ? ['webp'] : ['jpeg', 'webp'])) for (const q of [0.88, 0.80, 0.70]) {
+        const url = dest.toDataURL('image/' + fmt, q);
+        if (!url.startsWith('data:image/' + fmt + ';')) continue;
+        const data = url.slice(url.indexOf(',') + 1);
+        const len = data.length / 4 * 3 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+        if (len <= opts.maxBytes) { dest.width = dest.height = 1; if (c !== source) c.width = c.height = 1; return { width, height, alpha, dataUrl: url, format: fmt }; }
+      }
+      dest.width = dest.height = 1; if (c !== source) c.width = c.height = 1;
+    }
+    source.width = source.height = 1;
+    return { width, height, alpha, oversize: true };
+  }
   const variants = [];
   for (const tw of [...new Set(opts.widths.map(v => Math.min(v, w)))]) {
     const th = Math.max(1, Math.round(h * tw / w)); let c = source;

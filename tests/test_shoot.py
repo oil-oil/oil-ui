@@ -14,6 +14,17 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "shoot.mjs"
 NODE = shutil.which("node")
 
+HANDOFF_WATCHDOG = """import {appendFileSync} from 'node:fs';
+const native=globalThis.setTimeout;let fired=false;
+globalThis.setTimeout=(cb,ms,...args)=>{
+ if(!fired&&(ms===10000||ms===20000)&&new Error().stack.includes("chrome.mjs")&&String(cb).includes("浏览器提前退出")){
+   fired=true;appendFileSync(process.env.SHOOT_TEST_WATCHLOG,JSON.stringify([process.pid,ms])+String.fromCharCode(10));
+   return native(cb,1500,...args);
+ }
+ return native(cb,ms,...args);
+}
+"""
+
 
 def find_browser():
     candidates = [os.environ.get("CHROME_PATH")]
@@ -748,6 +759,23 @@ fetch('../shared.txt').then(r=>r.text()).then(t=>{{if(t!=='shared')console.error
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('第 2 张图片无法解码，收到 ' + str(corrupt), result.stderr)
         self.assertIn('例如 --stitch before.png', result.stderr)
+        self.assert_no_browser_leftovers()
+
+    def test_stitch_columns1_keeps_original_width(self):
+        image = self.folder / 'wide.svg'
+        image.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500"><rect width="1000" height="500" fill="red"/></svg>', encoding='utf-8')
+        output = self.folder / 'cols1'
+        result = subprocess.run([NODE, str(SCRIPT), '--stitch', str(image), '--columns', '1', '--out', str(output)], cwd=ROOT, env=self.env, capture_output=True, text=True, timeout=30, encoding='utf-8')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads((output / 'report.json').read_text(encoding='utf-8'))[0]
+        self.assertEqual((report['items'][0]['width'], report['items'][0]['height']), (1000, 500))
+        self.assertGreater(report['width'], 640)
+        # with --match-width, 640 cap still applies (normalized)
+        output2 = self.folder / 'cols1mw'
+        result = subprocess.run([NODE, str(SCRIPT), '--stitch', str(image), '--match-width', '1000', '--columns', '1', '--out', str(output2)], cwd=ROOT, env=self.env, capture_output=True, text=True, timeout=30, encoding='utf-8')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report2 = json.loads((output2 / 'report.json').read_text(encoding='utf-8'))[0]
+        self.assertLessEqual(report2['items'][0]['width'], 640)
         self.assert_no_browser_leftovers()
 
     def test_mark_draws_numbered_boxes_without_touching_plain_shot(self):
@@ -2559,11 +2587,16 @@ document.querySelector('#go').onclick=()=>document.body.style.background='#15151
                            'subprocess.Popen([' + repr(self.browser) + ', *args], stdout=subprocess.DEVNULL, '
                            'stderr=subprocess.DEVNULL, start_new_session=True)\n', encoding='utf-8')
         wrapper.chmod(0o755)
+        watchlog = self.folder / 'watch-never.jsonl'; watchlog.write_text('', encoding='utf-8')
+        preload = self.folder / 'handoff-watchdog.mjs'; preload.write_text(HANDOFF_WATCHDOG, encoding='utf-8')
+        env = dict(self.env, CHROME_PATH=str(wrapper), NODE_OPTIONS='--import=' + preload.as_uri(), SHOOT_TEST_WATCHLOG=str(watchlog))
         result = subprocess.run([NODE, str(SCRIPT), str(self.page), '--out', str(self.folder / 'never')], cwd=ROOT,
-                                env=dict(self.env, CHROME_PATH=str(wrapper)), capture_output=True, text=True, timeout=90, encoding='utf-8')
+                                env=env, capture_output=True, text=True, timeout=90, encoding='utf-8')
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('浏览器启动失败', result.stderr)
         self.assert_no_browser_leftovers()
+        watch_rows = [json.loads(line) for line in watchlog.read_text(encoding='utf-8').splitlines() if line.strip()]
+        self.assertEqual([r[1] for r in watch_rows], [10000])
 
 
     def test_text_matching_priority_and_combo_modifiers(self):
@@ -2853,14 +2886,19 @@ globalThis.WebSocket=class extends Native {
                            'touch ' + shlex.quote(str(marker)) + '\nexec ' + shlex.quote(self.browser) + ' "$@"\n', encoding='utf-8')
         wrapper.chmod(0o755)
         output = self.folder / 'restart-failed'
+        watchlog = self.folder / 'watch-retry.jsonl'; watchlog.write_text('', encoding='utf-8')
+        preload = self.folder / 'handoff-watchdog2.mjs'; preload.write_text(HANDOFF_WATCHDOG, encoding='utf-8')
+        retry_env = dict(env, CHROME_PATH=str(wrapper), NODE_OPTIONS=env.get('NODE_OPTIONS','') + ' --import=' + preload.as_uri(), SHOOT_TEST_WATCHLOG=str(watchlog))
         result = subprocess.run([NODE, str(SCRIPT), str(self.page), '--out', str(output), '--evidence'],
-                                cwd=ROOT, env=dict(env, CHROME_PATH=str(wrapper)), capture_output=True, text=True, timeout=90, encoding='utf-8')
+                                cwd=ROOT, env=retry_env, capture_output=True, text=True, timeout=90, encoding='utf-8')
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn('浏览器启动失败', result.stderr)
         report = json.loads((output / 'report.json').read_text(encoding='utf-8'))
         self.assertEqual(report[-1]['file'], 'browser')
         self.assertEqual(list(output.glob('record*.mp4')), [])
         self.assertEqual(list(self.profile_root.glob('oil-shoot-*')), [])
+        watch_rows = [json.loads(line) for line in watchlog.read_text(encoding='utf-8').splitlines() if line.strip()]
+        self.assertEqual([r[1] for r in watch_rows], [20000])
 
     @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg is needed to inspect recording')
     def test_stale_screencast_warns_preserves_stream_and_appends_screenshot(self):

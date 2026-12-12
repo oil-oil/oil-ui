@@ -418,6 +418,24 @@ assert.deepEqual([paper.paper, paper.tone, paper.mono, paper.edge, paper.calm.le
         self.assertEqual(fetched['count'], 1)
         self.assertTrue(Path(fetched['files'][0]['saved']).is_file())
 
+    def test_fetch_metadata_resolution_is_concurrent_and_order_preserved(self):
+        import time
+        # 6 个条目经 fetch shim 延迟 250ms 解析 iiifInfoUrl：串行 >=1.5s，并发(pool 3) 约 0.5s+
+        items = {f"V{i}": dict(provider="vam", title="Sample", ref=f"V{i}", sourceId=str(i), pageUrl=self.base, iiifInfoUrl=f"{self.base}/iiif/info.json", license="cc0", attribution="fixture", kind="design") for i in range(6)}
+        cache = self.cwd / "curate-concurrent.json"
+        cache.write_text(json.dumps(dict(items=items, catalogues={}, version=1)), encoding="utf-8")
+        shim = self.cwd / "delay-shim.mjs"
+        shim.write_text("const realFetch = globalThis.fetch;\nglobalThis.fetch = async (input, init) => { const u = new URL(input); if (u.pathname.endsWith('info.json')) { await new Promise(r => setTimeout(r, 250)); return new Response(JSON.stringify({width: 390, height: 844}), {headers:{'Content-Type':'application/json'}}); } return realFetch(input, init); };\n", encoding="utf-8")
+        cmd = [NODE, "--import", shim.as_uri(), str(SCRIPT), "fetch", ",".join(items), "--cache", str(cache), "--dir", str(self.cwd / "concurrent-out")]
+        t0 = time.monotonic()
+        proc = subprocess.run(cmd, cwd=str(self.cwd), capture_output=True, text=True, encoding="utf-8", timeout=60)
+        elapsed = time.monotonic() - t0
+        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:] + proc.stdout[-2000:])
+        data = json.loads(proc.stdout)
+        self.assertEqual([f["ref"] for f in data["files"]], [f"V{i}" for i in range(6)])
+        self.assertEqual(data["errors"], [])
+        self.assertLess(elapsed, 1.4, f"expect concurrent resolve <1.4s, got {elapsed:.2f}s")
+
 
 if __name__ == '__main__':
     unittest.main()
