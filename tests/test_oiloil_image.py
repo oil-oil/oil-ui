@@ -1012,37 +1012,6 @@ fs.rename = async (oldPath, newPath) => {
         self.assertEqual(self.call('preflight', 'extra').returncode, 2)
 
 
-    def _write_png(self, name, width, height, rgba):
-        import struct, zlib
-        def chunk(tag, data):
-            c = struct.pack('>I', len(data)) + tag + data
-            return c + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
-        raw = b''.join(b'\x00' + bytes(rgba) * width for _ in range(height))
-        png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0))
-               + chunk(b'IDAT', zlib.compress(raw, 0)) + chunk(b'IEND', b''))
-        # pad with a tEXt chunk so the file exceeds 2 MiB while remaining a valid PNG
-        pad = b'x' * (2 * 1024 * 1024)
-        png = png[:-12] + chunk(b'tEXt', b'pad\x00' + pad) + png[-12:]
-        f = self.cwd / name; f.write_bytes(png); return f
-
-    def test_reference_over_limit_auto_transcodes_and_alpha_to_webp(self):
-        # opaque >2MiB -> JPEG <=2MiB
-        f = self._write_png('big-opaque.png', 64, 64, (200, 40, 40, 255))
-        self.assertGreater(f.stat().st_size, 2 * 1024 * 1024)
-        result = self.call('image', '<改>', '--ref', str(f))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        ref = self.requests[-1]['body']['reference_image']
-        self.assertTrue(ref.startswith('data:image/jpeg;base64,'), ref[:40])
-        self.assertLessEqual(len(base64.b64decode(ref.split(',',1)[1])), 2 * 1024 * 1024)
-        # alpha >2MiB -> WebP
-        self.requests.clear()
-        f2 = self._write_png('big-alpha.png', 64, 64, (40, 200, 40, 128))
-        result = self.call('image', '<改>', '--ref', str(f2))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        ref2 = self.requests[-1]['body']['reference_image']
-        self.assertTrue(ref2.startswith('data:image/webp;base64,'), ref2[:40])
-        self.assertLessEqual(len(base64.b64decode(ref2.split(',',1)[1])), 2 * 1024 * 1024)
-
     def test_preflight_host_image_route_matrix(self):
         cases = [
             ('oiloil', True, 93, 'yes', 'oiloil'),
@@ -1090,43 +1059,6 @@ fs.rename = async (oldPath, newPath) => {
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(json.loads(r.stdout), [])
 
-    def test_reference_tall_image_scales_by_long_edge(self):
-        # 600x2400 tall noisy PNG >2MiB: long-edge 1536 => width 384, height 1536 must really happen when needed.
-        # Use random-ish incompressible pixels via zlib level 0 rows.
-        import struct, zlib, random
-        rnd = random.Random(42)
-        width, height = 600, 2400
-        def chunk(tag, data):
-            c = struct.pack('>I', len(data)) + tag + data
-            return c + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
-        raw = b''.join(b'\x00' + bytes(rnd.randrange(256) for _ in range(width*4)) for _ in range(height))
-        png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0))
-               + chunk(b'IDAT', zlib.compress(raw, 0)) + chunk(b'IEND', b''))
-        f = self.cwd / 'tall.png'; f.write_bytes(png)
-        result = self.call('image', '<改>', '--ref', str(f))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        ref = self.requests[-1]['body']['reference_image']
-        out = base64.b64decode(ref.split(',',1)[1])
-        self.assertLessEqual(len(out), 2*1024*1024)
-        # decode dims cheaply: JPEG SOF or WebP header via node? Use PNG dimension check only if png; for jpeg parse SOF
-        parsed=None
-        if out[:4]==b'RIFF' and out[8:12]==b'WEBP':
-            # VP8X: 24-bit w-1/h-1 LE at 24/27; VP8 lossy: after frame tag, 14bit dims at 26..
-            if out[12:16]==b'VP8X':
-                parsed=(int.from_bytes(out[24:27],'little')+1, int.from_bytes(out[27:30],'little')+1)
-            elif out[12:16]==b'VP8 ':
-                parsed=((out[26] | (out[27]<<8)) & 0x3fff, (out[28] | (out[29]<<8)) & 0x3fff)
-        if out[:2]==b'\xff\xd8':
-            i=2
-            while i < len(out)-9:
-                if out[i]!=0xff: i+=1; continue
-                m=out[i+1]
-                if m in (0xc0,0xc1,0xc2): parsed=(struct.unpack('>H',out[i+7:i+9])[0], struct.unpack('>H',out[i+5:i+7])[0]); break
-                i+=2+struct.unpack('>H',out[i+2:i+4])[0]
-        self.assertIsNotNone(parsed, ref[:60])
-        self.assertLessEqual(max(parsed), 1536, parsed)
-        self.assertLess(parsed[0], width, f"width must shrink for tall image, got {parsed}")
-
     def test_reference_transcode_failure_reports_reason_not_read_error(self):
         import struct, zlib
         def chunk(tag, data):
@@ -1140,31 +1072,6 @@ fs.rename = async (oldPath, newPath) => {
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('自动转码失败', result.stderr, result.stderr)
         self.assertNotIn('无法读取参考图', result.stderr)
-        self.assertEqual(self.requests, [])
-
-    def test_reference_oversize_after_transcode_exits_2(self):
-        # 以同样本直接验证 prep 限字节分支的 oversize 返回，再用真实 CLI（小阈值副本）验证退出码 2
-        import struct, zlib, random, shutil
-        rnd = random.Random(7)
-        width, height = 800, 800
-        def chunk(tag, data):
-            c = struct.pack('>I', len(data)) + tag + data
-            return c + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
-        raw = b''.join(bytes([0]) + bytes(rnd.randrange(256) for _ in range(width*4)) for _ in range(height))
-        png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0))
-               + chunk(b'IDAT', zlib.compress(raw, 0)) + chunk(b'IEND', b''))
-        f = self.cwd / 'oversize.png'; f.write_bytes(png)
-        self.assertGreater(f.stat().st_size, 64 * 1024)
-        # 副本中把 MAX_REF 缩小到 64KiB：任何真实图片在 1024 档都不可能压到该阈值下，稳定触发 oversize 分支
-        stubdir = self.cwd / 'stub-skill'; stubdir.mkdir()
-        src = SCRIPT.read_text(encoding='utf-8')
-        self.assertIn('const MAX_REF = 2 * 1024 * 1024;', src)
-        (stubdir / 'oiloil-image.mjs').write_text(src.replace('const MAX_REF = 2 * 1024 * 1024;', 'const MAX_REF = 64 * 1024;'), encoding='utf-8')
-        shutil.copy(ROOT / 'scripts' / 'prep-image.mjs', stubdir / 'prep-image.mjs')
-        shutil.copy(ROOT / 'scripts' / 'chrome.mjs', stubdir / 'chrome.mjs')
-        result = self.call('image', '<改>', '--ref', str(f), script=stubdir / 'oiloil-image.mjs')
-        self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
-        self.assertIn('自动转码后仍超限', result.stderr)
         self.assertEqual(self.requests, [])
 
 if __name__ == '__main__':

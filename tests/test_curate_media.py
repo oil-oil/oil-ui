@@ -426,7 +426,7 @@ assert.deepEqual([paper.paper, paper.tone, paper.mono, paper.edge, paper.calm.le
         cache.write_text(json.dumps(dict(items=items, catalogues={}, version=1)), encoding="utf-8")
         shim = self.cwd / "delay-shim.mjs"
         shim.write_text("const realFetch = globalThis.fetch;\nglobalThis.fetch = async (input, init) => { const u = new URL(input); if (u.pathname.endsWith('info.json')) { await new Promise(r => setTimeout(r, 250)); return new Response(JSON.stringify({width: 390, height: 844}), {headers:{'Content-Type':'application/json'}}); } return realFetch(input, init); };\n", encoding="utf-8")
-        cmd = [NODE, "--import", shim.as_uri(), str(SCRIPT), "fetch", ",".join(items), "--sheet", "--cache", str(cache), "--dir", str(self.cwd / "concurrent-out")]
+        cmd = [NODE, "--import", shim.as_uri(), str(SCRIPT), "fetch", ",".join(items), "--cache", str(cache), "--dir", str(self.cwd / "concurrent-out")]
         t0 = time.monotonic()
         proc = subprocess.run(cmd, cwd=str(self.cwd), capture_output=True, text=True, encoding="utf-8", timeout=60)
         elapsed = time.monotonic() - t0
