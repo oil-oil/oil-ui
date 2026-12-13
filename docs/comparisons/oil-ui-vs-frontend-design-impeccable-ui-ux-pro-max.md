@@ -33,7 +33,6 @@ Competitors lead in three rows: dependencies, bundled style data and refinement 
 ## Where Oil UI is the wrong pick
 
 - **Sub-minute sketches.** If you want a rough sketch in under a minute and will not look at screenshots, Oil UI's direction step and screenshot review add work. `frontend-design`, a single `SKILL.md`, is lighter.
-- **No image viewing, no browser.** If the host cannot view images, or Node.js 22+ and a local Chrome/Chromium/Edge are missing, Oil UI skips screenshot review and delivers only the direction and code.
 - **Command-driven polish and CI gates.** To refine one component again and again with fixed commands, or to block design issues in CI, Impeccable's 24 commands and `detect --sarif` are more direct.
 - **Single new pages.** The open-source edition is enough; you do not need Pro.
 
@@ -107,7 +106,7 @@ First party, not independent: [Zenn · oiloil — UIデザインSkillを作っ�
 
 **竞品更强的地方。** 依赖：frontend-design 只有一个 71 行的 `SKILL.md`。内置资料：UI UX Pro Max。精修命令：Impeccable 有 24 个命令，`detect` 可输出 SARIF 接入 CI。改造已有项目：Impeccable 的免费版和 Oil UI Pro 都能做。
 
-**Oil UI 不适合的情况。** 只想几十秒出草图且不看截图时，frontend-design 更轻；宿主看不了图或没有 Node.js 22+ 和本机 Chrome 时，Oil UI 会跳过截图评审；要用固定命令反复精修或在 CI 里拦设计问题时，Impeccable 更直接；只做单页新设计时，开源版就够。
+**Oil UI 不适合的情况。** 只想几十秒出草图且不看截图时，frontend-design 更轻；要用固定命令反复精修或在 CI 里拦设计问题时，Impeccable 更直接；只做单页新设计时，开源版就够。
 
 **Oil UI Pro 多做什么。** 按本仓库 README 的对照表：已有项目分 UI 翻新、流程修复和新功能三条路径；写 `DESIGN.md` 并收拢冲突规范；盲审加可选的多轮 9/10 打磨；表单、状态、弹窗和电脑与手机布局的完整规则；后台与工作区布局；原型到生产代码的组件映射；多页成套与单组件深度打磨；附赠 `oil-art-landing`，并自动安装 `oil-motion-effect`。¥99 / $19.99 一次买断，永久更新，详见 [ui.oiloil.org/pro](https://ui.oiloil.org/pro/)。
 
