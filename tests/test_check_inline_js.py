@@ -1,4 +1,5 @@
 """Regression tests for browser-free HTML syntax checks."""
+import os
 import shutil
 from pathlib import Path
 import subprocess
@@ -20,6 +21,7 @@ class InlineScriptTests(unittest.TestCase):
                 path.write_text(html, encoding="utf-8")
                 files.append(path)
             return subprocess.run([sys.executable, SCRIPT, *files], cwd=folder,
+                                  env={**os.environ, "PYTHONIOENCODING": "cp1252"},
                                   capture_output=True, encoding="utf-8", timeout=25)
 
     def test_valid_blocks_are_never_executed_or_resolved(self):
