@@ -80,4 +80,7 @@ def main():
 
 
 if __name__ == "__main__":
+    # Keep redirected diagnostics readable on Windows legacy code pages.
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     sys.exit(main())
