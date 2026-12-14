@@ -23,7 +23,7 @@ Oil UI is not just a comparison generator—by default it recommends one clear v
 | **0→1 interface design** | Recommends one clear visual direction by default and builds responsive websites, apps, dashboards, or components | **Open Source** *(multi-page rollout & workspace depth in Pro)* |
 | **On-demand 3-direction comparison** | Generates an offline side-by-side HTML comparison page from one brief so you pick before full build | **Open Source** |
 | **Screenshot & prototype recreation** | Rebuilds layouts faithfully from screenshots with mobile adaptation; supports interactive pacing & real-time 3D scenes | **Open Source** *(prototype-to-code mapping audit in Pro)* |
-| **Isolated real-browser review & UX check** | Read-only visual scoring on desktop/mobile screenshots + lightweight UX walkthrough without touching files *(gracefully skips browser steps when unavailable)* | **Open Source** *(multi-round 9/10 polish & risk probes in Pro)* |
+| **Isolated real-browser review & UX check** | Read-only visual scoring on desktop/mobile screenshots + lightweight UX walkthrough without touching files *(gracefully skips browser steps when unavailable)* | **Open Source** *(multi-round 9/10 visual polish in Pro)* |
 | **Existing-project UI & flow makeover** | Diagnoses live screens and renovates UI, flows, or new features from shared tokens/components without breaking business logic | **Pro** *(open source triages intent)* |
 | **`DESIGN.md` governance & deep polish** | Consolidates conflicting design docs into one `DESIGN.md`, runs structured revision rounds, and polishes single components | **Pro** *(open source flags conflicts)* |
 | **Companion specialized skills** | Free motion craft & frame-by-frame checker (`oil-motion-effect`); art-directed brand landing anchors (`oil-art-landing`) | **`oil-motion-effect`: Open Source** · **`oil-art-landing`: Pro** |
@@ -143,10 +143,11 @@ The open-source edition covers designing a new page from a blank start through v
 | Visual craft: hierarchy, typography, color, spacing, imagery, scroll storytelling | ✓ | ✓ |
 | Screenshot recreation & real-time 3D / pacing for interactive mini-games | ✓ | ✓ |
 | Companion open-source motion skill (`oil-motion-effect`) | ✓ (manual install) | ✓ (auto-installed) |
-| Independent review | 1-round visual score + lightweight UX walkthrough | Blind review + optional multi-round 9/10 polish, overlap checks & autonomous UX risk probes |
-| Usability depth: forms, states, dialogs/popovers, full desktop & mobile rules | | ✓ |
+| Independent review | One visual review + a lightweight UX walkthrough | Blind review, optional polish up to three rounds and direction comparisons |
+| Dialogs, popovers and desktop and mobile layouts | | ✓ |
+| Task flow design, walkthroughs, recovery and outcome verification | Lightweight walkthrough only | Companion skill `oil-ux` |
 | Dashboards & workspaces: object-led layouts held consistent across the app | | ✓ |
-| Existing codebases: separate paths for UI refresh, flow fix, and new features | Identifies which path fits | ✓ |
+| Existing projects and new feature integration | Identifies the type of change | ✓ |
 | Prototype to production code: component mapping table & side-by-side audit | Avoids raw copy-paste | ✓ |
 | Design system governance: write `DESIGN.md` & consolidate conflicting rules | Flags conflicts | ✓ |
 | Multi-page sets, structured revision rounds & single-component deep polish | | ✓ |
