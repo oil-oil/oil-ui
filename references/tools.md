@@ -54,7 +54,7 @@ node <skill>/scripts/shoot.mjs index.html --size desktop,desktop:full,mobile --r
 | 把页面与参考稿并排比差异 | `--size <与参考图同逻辑尺寸> --compare ref.png`（参考图是整页长图时用 `--size desktop:full` 单独跑；不要拿长图同时比手机与 900px 首屏） |
 | 按共有元素统一比例并裁同一区域 | `--stitch a.png --match-width 240 --stitch b.png --match-width 300 --crop "0,0,800,600"`；以首图元素宽为准，裁切坐标在统一比例后；已知倍数时各图改用 `--scale`，完整写法见 `--help` |
 
-用真实视图或命名动作组合批，生成具名 PNG 和单份 `report.json`（两者合用时每视图跑全套动作）。交互须从真实入口走到结果并验证刷新读回与失败恢复，不能执行则写明未验证。完整动作见 `--help`，拿不准先加 `--dry-run`。
+用真实视图或命名动作组合批，生成具名 PNG 和单份 `report.json`（两者合用时每视图跑全套动作）。完整动作见 `--help`，拿不准先加 `--dry-run`。
 
 本地路径和 `file:///` 均保留查询参数与锚点（含 `?`/`&`/`#` 时整体加引号），参数合并顺序为原地址 → `--query` 覆盖 → `--states` 覆盖。
 

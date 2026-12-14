@@ -8,7 +8,7 @@ allowed-tools:
   - Bash(py -3 *check_update.py*)
   - Bash(node *oiloil-image.mjs preflight*)
 metadata:
-  version: "0.35.4"
+  version: "0.36.0"
   compatibility: "Host-neutral UI/UX design workflow (Claude Code, Cursor, Codex, Windsurf, Cline, Antigravity, OpenCode). Optional style-comparison generator requires Python 3.10+ standard library and a modern browser; optional local screenshot, media, and image helper scripts require Node.js 22+ (with local Chrome/Chromium/Edge for screenshots and optional ffmpeg for video). 核心为宿主中立的文本流程，不依赖其他 Skill 或指定模型；可选风格对比页生成器需 Python 3.10+ 标准库与现代浏览器，本机截图、素材筛选与生图辅助脚本需 Node.js 22+（截图需本机 Chrome/Chromium/Edge，录屏可选配 ffmpeg）。实际视觉验收需要看图能力；交互验收需要可操作环境；独立评审需要隔离上下文且能看图的执行者。"
 ---
 
@@ -98,7 +98,7 @@ sh <skill>/scripts/check_update.sh 2>/dev/null || true
 | 已有界面润色一整页以上，或只要求评审现有界面 | 按“存量已有界面润色评审”，一轮，不打分 |
 | 小改动、局部低风险修改 | 主 Agent 自己看，不派评审者 |
 
-- 页面有主要操作流程时，UX 走查按 [轻量 UX 走查派发](references/ux-review.md)：不给具体用户案例和预期路径，让走查者从真实页面推断目标并走一条主要路径。修正后由主 Agent 做功能验证，不强制再派。
+- 新界面有主要操作流程或用户要求验证流程时，UX 走查按 [轻量 UX 走查派发](references/ux-review.md)：不给具体用户案例和预期路径，让走查者从真实页面推断目标并走一条主要路径。修正后由主 Agent 做功能验证，不强制再派。
 - 风格开始漂移、意见反复时，保留最合适的版本并说明取舍；没完成的必需功能照实列出。
 - 并行制作时按独立页面、素材或方向分工，不让多个执行者同时改同一份共享样式。
 - 文案空泛或读着不自然时：宿主装了 [oil-tone](https://github.com/oil-oil/oil-tone) 就用它改标题、说明这类成段的文字；没装就先按本 Skill 的规则改好，再建议用户安装，同一次对话只提一次。按钮、标签和报错仍按本 Skill 的规则写。
