@@ -23,10 +23,10 @@ Oil UI 不只用于多方向对比——默认先推荐一个明确方向直接�
 | **从 0 到 1 界面设计** | 默认先推荐 1 个清晰视觉方向再编码落地，覆盖官网、移动 App、桌面工作台与独立组件 | **开源版** *（多页铺开与工作台深度规则在 Pro）* |
 | **按需 3 方向同屏对比** | 同一 brief 生成离线 HTML 对比页，选定方向后再做完整页面 | **开源版** |
 | **截图 / 原型还原与互动表现** | 按截图精准还原并补齐手机端布局；支持强手感交互节奏与实时 3D 小游戏场景 | **开源版** *（原型到工程代码映射核对在 Pro）* |
-| **独立真实浏览器盲审与 UX 走查** | 桌面 + 手机真实截图独立打分与轻量 UX 走查，只读评审不改代码 *（无看图或浏览器环境自动降级跳过）* | **开源版** *（多轮视觉精修在 Pro）* |
+| **独立真实浏览器视觉盲审** | 桌面 + 手机真实截图独立打分，只读评审不改代码 *（无看图或浏览器环境自动降级跳过）* | **开源版** *（多轮视觉精修在 Pro）* |
 | **存量老项目 UI 与流程翻新** | 盘点现状、先诊断后从共享样式与组件源头改造，区分优化 UI / 改流程 / 加新功能，不破坏业务逻辑 | **Pro** *（开源版负责意图分流）* |
 | **`DESIGN.md` 规范治理与深度打磨** | 提炼或合并冲突规范为单一 `DESIGN.md`、结构化多轮回改、单组件极致打磨 | **Pro** *（开源版负责排查规范冲突）* |
-| **配套专项 Skill** | 免费开源动效与逐帧手感检查（`oil-motion-effect`）；随 Pro 免费附赠的艺术感品牌官网（`oil-art-landing`） | **`oil-motion-effect`：开源版** · **`oil-art-landing`：Pro** |
+| **配套专项 Skill** | 开源动效与逐帧手感检查（`oil-motion-effect`）、开源业务流程与任务走查（`oil-ux`）；随 Pro 免费附赠的艺术感品牌官网（`oil-art-landing`） | **`oil-motion-effect` · `oil-ux`：开源版** · **`oil-art-landing`：Pro** |
 
 ---
 
@@ -93,11 +93,11 @@ npx skills add oil-oil/oil-ui --skill oil-ui
 
 候选支持 HTML 文件、图片或本地运行中的开发服务器（当前版本可排第一位作对照）。支持切换 `桌面 1280` / `手机 390`、单张实际尺寸查看、方向键翻看，选中后点**选择**即可复制一句话粘贴回 Agent 继续推进。
 
-### 2. 真实浏览器截图盲审与轻量 UX 走查
+### 2. 真实浏览器截图盲审
 
 1. **先认清产品，定下具体北极星。** 动手写样式前先定品类、看标杆，从具体材质、场景或视觉语言出发，不靠“高级”“简约”这类空泛形容词。
 2. **首屏服从用户真实任务。** 后台、工具和浏览页首屏直接给内容与核心操作；只有品牌发布与说服型页面才安排叙事开场。
-3. **以桌面和手机真实截图为准。** 页面完成后在真实浏览器打开双端视口（`scripts/shoot.mjs`），派没有制作上下文的独立评审打分，并对主要操作路径做一次轻量 UX 走查。
+3. **以桌面和手机真实截图为准。** 页面完成后在真实浏览器打开双端视口（`scripts/shoot.mjs`），派没有制作上下文的独立评审打分。
 4. **交付前做一轮减法。** 清掉冗余装饰，把注意力留给一两处让人记住的关键交互。
 
 > **宿主能力与降级说明：** 真实截图视觉验收需要宿主具备看图能力且本机装有 Chrome/Chromium/Edge（Node.js 22+）；交互走查需要可运行预览。若当前宿主无看图能力或无本地浏览器，Oil UI 仍会完整交付方向、版式与代码，并诚实跳过依赖浏览器的截图检查，不会伪造验收结果。
@@ -108,17 +108,25 @@ npx skills add oil-oil/oil-ui --skill oil-ui
   <a href="https://ui.oiloil.org/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=showcase-banner"><img src="./assets/readme/showcase.webp" width="100%" alt="画廊真实作品精选：学英语 App、音乐年度报告、硬件官网、组件库官网、项目管理工具、打车 App、语音助手、结账流程和胶片相机"></a>
 </p>
 
-### 4. 同仓附赠开源动效 Skill：`oil-motion-effect`
+### 4. 同仓开源配套 Skill：`oil-motion-effect` 与 `oil-ux`
 
-告别生硬的默认淡入淡出：点击即时反馈、弹层从触发点展开、收起干脆利落，并内置无过冲弹簧预设与体检脚本（`motion_check.mjs`），自动排查模板化 CSS/JS 动效并输出逐帧接触表检查手感。
+**`oil-motion-effect`（界面动效）**：告别生硬的默认淡入淡出：点击即时反馈、弹层从触发点展开、收起干脆利落，并内置无过冲弹簧预设与体检脚本（`motion_check.mjs`），自动排查模板化 CSS/JS 动效并输出逐帧接触表检查手感。
 
 ```bash
 npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect
 ```
 
-*（`oil-motion-effect` 位于仓库 `skills/oil-motion-effect/` 子目录下，因此需带 `--full-depth` 参数。）*
-
 **[查看动效交互演示与说明 →](https://ui.oiloil.org/motion-effect/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=motion-effect)**
+
+**`oil-ux`（业务流程与交互体验）**：做界面之前先定清流程——减少不必要的选择、把确认放在不可逆后果之前、长列表操作栏吸顶、补齐中断恢复，并支持按真实路径走查交互问题。
+
+```bash
+npx skills add oil-oil/oil-ui --full-depth --skill oil-ux
+```
+
+**[查看 oil-ux 交互对照演示 →](https://ui.oiloil.org/ux/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=oil-ux)**
+
+*（`oil-motion-effect` 与 `oil-ux` 位于仓库 `skills/` 子目录下，因此需带 `--full-depth` 参数。）*
 
 ### 5. 对比与实战指南
 
@@ -135,7 +143,7 @@ npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect
 
 ## 开源版和 Oil UI Pro
 
-开源版已完整覆盖把一个新页面从头做到好看，并完成视觉评审与轻量 UX 走查。当你需要稳妥翻新存量老项目、在多页产品里沉淀并治理统一 `DESIGN.md`、按需开启冲 9 分多轮深度打磨，或制作艺术感品牌官网时，可以升级 **Oil UI Pro**。
+开源版已完整覆盖把一个新页面从头做到好看，并完成一轮视觉评审。当你需要稳妥翻新存量老项目、在多页产品里沉淀并治理统一 `DESIGN.md`、按需开启冲 9 分多轮深度打磨，或制作艺术感品牌官网时，可以升级 **Oil UI Pro**。
 
 | 能力 | Oil UI（开源版） | Oil UI Pro |
 | --- | :---: | :---: |
@@ -143,9 +151,9 @@ npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect
 | 视觉表现：层级、字体、配色、留白、配图与滚动叙事 | ✓ | ✓ |
 | 截图精准还原与小游戏交互节奏 / 实时 3D 场景 | ✓ | ✓ |
 | 开源动效配套 Skill（`oil-motion-effect`） | ✓（手动安装） | ✓（自动安装） |
-| 独立评审 | 1 轮视觉打分 + 轻量 UX 走查 | 默认盲审 + 可选最多 3 轮冲 9 分深度打磨和方向查重 |
+| 开源 UX 配套 Skill（`oil-ux`）：业务流程设计、任务走查、中断恢复与结果核对 | ✓（手动安装） | ✓（自动安装） |
+| 独立视觉评审 | 1 轮视觉打分 | 默认盲审 + 可选最多 3 轮冲 9 分深度打磨和方向查重 |
 | 弹窗与浮层、桌面与手机布局专项 | | ✓ |
-| 业务流程设计、任务走查、中断恢复与结果核对 | 仅轻量走查 | 配套 Skill `oil-ux` |
 | 后台与工作台：按产品对象定工作区骨架，风格贯穿整页 | | ✓ |
 | 存量项目的视觉改造与新功能落地 | 分清任务类型 | ✓ |
 | 原型落地工程代码：组件映射表、复用现有库、并排核对 | 不整段搬运原型代码 | ✓ |
@@ -162,7 +170,7 @@ npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect
   <a href="https://ui.oiloil.org/art-landing/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=pro-art-landing"><img src="./assets/readme/art-landing.webp" width="100%" alt="Oil Art Landing 实测作品精选：Kova、Aperture、Helixa、Serre、Bryo、Quicksilver、Succin 与 Duna 等桌面官网与移动 App 视觉世界"></a>
 </p>
 
-**价格与安装：** Oil UI Pro 为一次买断（**99 元**，永久更新，送 100 生图积分并免费附赠 `oil-art-landing`，同时自动安装 `oil-motion-effect`）。前往 **[ui.oiloil.org/pro 查看最新详情与购买](https://ui.oiloil.org/pro/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=comparison-table-pro)**，或运行以下命令由 Agent 引导登录、付款与安装：
+**价格与安装：** Oil UI Pro 为一次买断（**99 元**，永久更新，送 100 生图积分并免费附赠 `oil-art-landing`，同时自动安装 `oil-motion-effect` 与 `oil-ux`）。前往 **[ui.oiloil.org/pro 查看最新详情与购买](https://ui.oiloil.org/pro/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=comparison-table-pro)**，或运行以下命令由 Agent 引导登录、付款与安装：
 
 ```bash
 npx github:oil-oil/oil-cli install oil-ui-pro

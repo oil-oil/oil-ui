@@ -23,10 +23,10 @@ Oil UI は単なる比較生成ツールではありません。通常は 1 つ�
 | **0→1 インターフェース設計** | 既定で 1 つの明確な方向性を提案して確認後に構築（Web サイト・アプリ・管理画面・コンポーネント） | **オープンソース版** *（複数ページ展開・ワークスペース設計は Pro）* |
 | **オンデマンド 3 方向比較** | 1 つのブリーフからオフライン HTML 比較ページを生成し、選んでから本実装へ | **オープンソース版** |
 | **スクリーンショット／プロトタイプ再現** | 画像から忠実に再現しモバイル版も補完。ミニゲームの操作感やリアルタイム 3D にも対応 | **オープンソース版** *（既存コードへのマッピング検証は Pro）* |
-| **独立実ブラウザレビュー & UX 検証** | デスクトップ／モバイル実画面で採点＋軽量 UX ウォークスルー。読み取り専用レビューはファイルを変更しない *（ブラウザ非対応環境では自動スキップ）* | **オープンソース版** *（最大 3 回の仕上げは Pro）* |
+| **独立実ブラウザ視覚レビュー** | デスクトップ／モバイル実画面で採点。読み取り専用レビューはファイルを変更しない *（ブラウザ非対応環境では自動スキップ）* | **オープンソース版** *（最大 3 回の仕上げは Pro）* |
 | **既存プロジェクトの UI／フロー刷新** | 既存画面を診断し、ビジネスロジックを壊さずに UI 刷新・フロー改善・機能追加をソースから適用 | **Pro** *（オープンソース版は種別の切り分けに対応）* |
 | **`DESIGN.md` ガバナンスと多段階磨き上げ** | 競合するデザイン指針を 1 つの `DESIGN.md` に統合、構造化された修正サイクル、単一コンポーネントの極限磨き上げ | **Pro** *（オープンソース版は矛盾の指摘に対応）* |
-| **専用コンパニオンスキル** | 無料モーション設計＆コマ送り検査（`oil-motion-effect`）、Pro 無料同梱のアートディレクション LP（`oil-art-landing`） | **`oil-motion-effect`：オープンソース版** · **`oil-art-landing`：Pro** |
+| **専用コンパニオンスキル** | 無料モーション設計＆コマ送り検査（`oil-motion-effect`）・操作フロー設計＆実地検証（`oil-ux`）、Pro 無料同梱のアートディレクション LP（`oil-art-landing`） | **`oil-motion-effect` · `oil-ux`：オープンソース版** · **`oil-art-landing`：Pro** |
 
 ---
 
@@ -93,11 +93,11 @@ npx skills add oil-oil/oil-ui --skill oil-ui
 
 HTML ファイル・画像・ローカル開発サーバー（`localhost`）を候補に並べられ、現行版を先頭にベースライン配置できます。`Desktop 1280` / `Mobile 390` 切替、実寸拡大、矢印キー移動に対応し、**Select** を押すとエージェントへ貼り戻せる選択文をコピーします。
 
-### 2. 実ブラウザでのスクリーンショット検証と軽量 UX ウォークスルー
+### 2. 実ブラウザでのスクリーンショット検証
 
 1. **プロダクトを理解し、具体的な北極星を定める。** 実装前にカテゴリと代表的な先行事例を確認し、抽象的な形容詞ではなく具体的な素材・場面・視覚体系から設計します。
 2. **最初の画面をユーザーの目的に合わせる。** 管理画面やツールは最初の画面からデータと操作を直接提示し、説得・ブランド訴求ページのみ演出的なファーストビューを組みます。
-3. **実画面のスクリーンショットで独立レビュー。** デスクトップとモバイルを開いて撮影し（`scripts/shoot.mjs`）、制作履歴を持たない独立レビュアーが階層・可読性を採点したうえで主要導線の軽量 UX ウォークスルーを行います。
+3. **実画面のスクリーンショットで独立レビュー。** デスクトップとモバイルを開いて撮影し（`scripts/shoot.mjs`）、制作履歴を持たない独立レビュアーが階層・可読性を採点します。
 4. **引き算のラウンドで仕上げる。** 過剰な装飾を削ぎ落とし、記憶に残る 1〜2 か所の細部を際立たせます。
 
 > **ホスト環境とフォールバック：** 実画面スクリーンショットの視覚採点には画像閲覧可能なエージェントとローカルの Chrome / Chromium / Edge（Node.js 22+）、UX 検証には実行可能なプレビュー環境が必要です。視覚機能やローカルブラウザがない環境でも、方向性・レイアウト・コード自体はそのまま納品し、ブラウザ依存の検証を捏造せずスキップします。
@@ -108,17 +108,25 @@ HTML ファイル・画像・ローカル開発サーバー（`localhost`）を�
   <a href="https://ui.oiloil.org/ja/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=showcase-banner"><img src="./assets/readme/showcase.en.webp" width="100%" alt="Oil UI で制作した 9 件の実事例：Tide サーフ予報アプリ、Fieldwork Type フォントサイト、Lumen Studio 管理画面、Vesper API 課金コンソール、Luma 睡眠アプリ、Still 再生ウィジェット、Off Hours 紅茶 EC、Dispatch API ドキュメント、Roam 旅行計画アプリ"></a>
 </p>
 
-### 4. オープンソースのモーションスキルを同梱：`oil-motion-effect`
+### 4. 同梱オープンソーススキル：`oil-motion-effect` と `oil-ux`
 
-AI 生成 UI にありがちな単調なフェードを解消します。押下時の即応感、トリガー起点のポップオーバー、キレのあるクローズ、オーバーシュートしないスプリングプリセットに加え、`motion_check.mjs` が定型 CSS/JS アニメーションを検出しコマ送りシートで手触りを検証します。
+**`oil-motion-effect`（モーション設計・手触り検査）**：AI 生成 UI にありがちな単調なフェードを解消します。押下時の即応感、トリガー起点のポップオーバー、キレのあるクローズ、オーバーシュートしないスプリングプリセットに加え、`motion_check.mjs` が定型 CSS/JS アニメーションを検出しコマ送りシートで手触りを検証します。
 
 ```bash
 npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect
 ```
 
-*（`oil-motion-effect` は `skills/oil-motion-effect/` 配下にあるため `--full-depth` が必要です。）*
-
 **[モーションのインタラクティブデモと解説を見る →](https://ui.oiloil.org/ja/motion-effect/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=motion-effect)**
+
+**`oil-ux`（操作フロー設計・UX ウォークスルー）**：画面を作る前に操作フローを整理し、不要な選択肢の削減、取り消せない操作の事前確認、長い一覧の固定操作バー、中断からの復帰と実地ウォークスルーに対応します。
+
+```bash
+npx skills add oil-oil/oil-ui --full-depth --skill oil-ux
+```
+
+**[oil-ux のインタラクティブデモを見る →](https://ui.oiloil.org/ja/ux/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=oil-ux)**
+
+*（`oil-motion-effect` と `oil-ux` は `skills/` 配下にあるため `--full-depth` が必要です。）*
 
 ### 5. 比較とガイド
 
@@ -135,7 +143,7 @@ npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect
 
 ## オープンソース版と Oil UI Pro
 
-オープンソース版は新規ページを白紙から見栄えよく仕上げ、視覚レビューと軽量 UX ウォークスルーまで完結できます。既存プロジェクトの安全な刷新、複数ページにまたがる `DESIGN.md` ガバナンス、最大 3 回の 9/10 目標ディープポリッシュ、アートディレクション LP が必要な場合は **Oil UI Pro** をご検討ください。
+オープンソース版は新規ページを白紙から見栄えよく仕上げ、視覚レビューまで完結できます。既存プロジェクトの安全な刷新、複数ページにまたがる `DESIGN.md` ガバナンス、最大 3 回の 9/10 目標ディープポリッシュ、アートディレクション LP が必要な場合は **Oil UI Pro** をご検討ください。
 
 | 機能 | Oil UI（オープンソース版） | Oil UI Pro |
 | --- | :---: | :---: |
@@ -143,9 +151,9 @@ npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect
 | ビジュアル設計：階層、タイポグラフィ、配色、余白、画像、スクロール演出 | ✓ | ✓ |
 | スクリーンショット再現・ミニゲームのテンポとリアルタイム 3D | ✓ | ✓ |
 | 同梱オープンソースモーションスキル（`oil-motion-effect`） | ✓（手動導入） | ✓（自動導入） |
-| 独立レビュー | 1 回の視覚採点＋軽量 UX ウォークスルー | ブラインドレビュー＋最大 3 回の仕上げと方向性の重複チェック |
+| 同梱オープンソース UX スキル（`oil-ux`）：操作フロー設計、実地検証、中断復帰・結果確認 | ✓（手動導入） | ✓（自動導入） |
+| 独立視覚レビュー | 1 回の視覚採点 | ブラインドレビュー＋最大 3 回の仕上げと方向性の重複チェック |
 | ダイアログ、ポップオーバー、デスクトップとモバイルのレイアウト | | ✓ |
-| 操作フロー設計、実地検証、中断からの復帰と結果の確認 | 軽量ウォークスルーのみ | 付属スキル `oil-ux` |
 | 管理画面・ツール：オブジェクト中心のワークスペース骨格を一貫維持 | | ✓ |
 | 既存プロジェクトの UI 改善と新機能の実装 | 変更の種類を判別 | ✓ |
 | プロトタイプから本番コードへ：コンポーネント対応表と並列監査 | 丸ごとコピペを回避 | ✓ |
@@ -162,7 +170,7 @@ npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect
   <a href="https://ui.oiloil.org/ja/art-landing/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=pro-art-landing"><img src="./assets/readme/art-landing.webp" width="100%" alt="Oil Art Landing 事例ハイライト：Kova、Aperture、Helixa、Serre、Bryo、Quicksilver、Succin、Duna などのデスクトップ＆モバイルビジュアル事例"></a>
 </p>
 
-**価格と導入：** Oil UI Pro は買い切り（**$19.99**・永久アップデート、画像生成 100 クレジット、`oil-art-landing` 無料同梱、`oil-motion-effect` 自動導入）。**[最新詳細・ご購入は ui.oiloil.org/ja/pro](https://ui.oiloil.org/ja/pro/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=comparison-table-pro)**、または次のコマンドでエージェントの案内に沿ってログイン・決済・導入できます：
+**価格と導入：** Oil UI Pro は買い切り（**$19.99**・永久アップデート、画像生成 100 クレジット、`oil-art-landing` 無料同梱、`oil-motion-effect` と `oil-ux` 自動導入）。**[最新詳細・ご購入は ui.oiloil.org/ja/pro](https://ui.oiloil.org/ja/pro/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=comparison-table-pro)**、または次のコマンドでエージェントの案内に沿ってログイン・決済・導入できます：
 
 ```bash
 npx github:oil-oil/oil-cli install oil-ui-pro

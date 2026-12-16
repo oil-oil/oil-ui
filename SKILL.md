@@ -1,6 +1,6 @@
 ---
 name: oil-ui
-description: "UI/UX design skill for Claude Code, Cursor, Codex & AI coding agents: design, refine, and review frontend interfaces for websites, apps, dashboards, and components with visual direction exploration, 3-direction side-by-side HTML comparison on request, DESIGN.md conflict checks, and real-browser screenshot & lightweight UX review. Defers to oil-ui-pro when installed. 设计、改进和评审网站、App、后台与组件的界面：探索设计方向、按需生成多风格同屏对比页、排查设计规范（DESIGN.md）冲突，并基于真实截图打磨视觉层级；按请求交付对比页、设计说明、设计稿或可运行界面。只负责设计判断，不用于纯业务逻辑、接口构建、无界面变化的代码整理，或改法已完全明确的日常修改（如改文案、调数量、删指定元素、复用现有样式，哪怕带有“优化”字样）。已安装 oil-ui-pro 时交给 oil-ui-pro。"
+description: "UI design skill for Claude Code, Cursor, Codex & AI coding agents: design, refine, and review frontend interfaces for websites, apps, dashboards, and components with visual direction exploration, 3-direction side-by-side HTML comparison on request, DESIGN.md conflict checks, and real-browser screenshot review. Defers to oil-ui-pro when installed. 设计、改进和评审网站、App、后台与组件的界面：探索设计方向、按需生成多风格同屏对比页、排查设计规范（DESIGN.md）冲突，并基于真实截图打磨视觉层级；按请求交付对比页、设计说明、设计稿或可运行界面。只负责设计判断，不用于纯业务逻辑、接口构建、无界面变化的代码整理，或改法已完全明确的日常修改（如改文案、调数量、删指定元素、复用现有样式，哪怕带有“优化”字样）。已安装 oil-ui-pro 时交给 oil-ui-pro。"
 allowed-tools:
   - Bash(sh *check_update.sh*)
   - Bash(python3 *check_update.py*)
@@ -8,17 +8,17 @@ allowed-tools:
   - Bash(py -3 *check_update.py*)
   - Bash(node *oiloil-image.mjs preflight*)
 metadata:
-  version: "0.36.1"
-  compatibility: "Host-neutral UI/UX design workflow (Claude Code, Cursor, Codex, Windsurf, Cline, Antigravity, OpenCode). Optional style-comparison generator requires Python 3.10+ standard library and a modern browser; optional local screenshot, media, and image helper scripts require Node.js 22+ (with local Chrome/Chromium/Edge for screenshots and optional ffmpeg for video). 核心为宿主中立的文本流程，不依赖其他 Skill 或指定模型；可选风格对比页生成器需 Python 3.10+ 标准库与现代浏览器，本机截图、素材筛选与生图辅助脚本需 Node.js 22+（截图需本机 Chrome/Chromium/Edge，录屏可选配 ffmpeg）。实际视觉验收需要看图能力；交互验收需要可操作环境；独立评审需要隔离上下文且能看图的执行者。"
+  version: "0.37.0"
+  compatibility: "Host-neutral UI design workflow (Claude Code, Cursor, Codex, Windsurf, Cline, Antigravity, OpenCode). Optional style-comparison generator requires Python 3.10+ standard library and a modern browser; optional local screenshot, media, and image helper scripts require Node.js 22+ (with local Chrome/Chromium/Edge for screenshots and optional ffmpeg for video). 核心为宿主中立的文本流程，不依赖其他 Skill 或指定模型；可选风格对比页生成器需 Python 3.10+ 标准库与现代浏览器，本机截图、素材筛选与生图辅助脚本需 Node.js 22+（截图需本机 Chrome/Chromium/Edge，录屏可选配 ffmpeg）。实际视觉验收需要看图能力；交互验收需要可操作环境；独立评审需要隔离上下文且能看图的执行者。"
 ---
 
 # oil-ui
 
-Interface & UI/UX design workflow for AI coding agents — establishes a clear visual north star, builds 3-direction side-by-side comparisons on request, audits `DESIGN.md` conflicts, and polishes websites, apps, dashboards, and components against real-browser screenshots.
+Interface & UI design workflow for AI coding agents — establishes a clear visual north star, builds 3-direction side-by-side comparisons on request, audits `DESIGN.md` conflicts, and polishes websites, apps, dashboards, and components against real-browser screenshots.
 
-先定下一句设计北极星，再让构图、字体、色彩、素材和交互都朝它靠拢，做出一眼认得出来的界面。克制是留下最有力量的选择、删掉没有贡献的元素，不是把所有风格磨成中庸。界面好不好看、任务走不走得通，分开验收。
+先定下一句设计北极星，再让构图、字体、色彩、素材和交互都朝它靠拢，做出一眼认得出来的界面。克制是留下最有力量的选择、删掉没有贡献的元素，不是把所有风格磨成中庸。业务流程设计、简化步骤和任务走查交给开源配套 Skill `oil-ux`；要做界面但操作流程还没定时，若已安装它，先调用它定流程，再回到这里实现，最终的视觉实现、验收和交付由本 Skill 负责。
 
-读得少，查得严：常见任务只读本文件和 [轻路径](references/light-path.md)，其余参考等下面点名的情况出现了再读；底线交给截图工具的检查和一轮独立评审。方法、评审协议和工具都在本目录里，不需要另外加载其他 Skill，相对链接从本文件所在的目录算起；前端怎么实现按项目自己的约定来。
+读得少，查得严：常见任务只读本文件和 [轻路径](references/light-path.md)，其余参考等下面点名的情况出现了再读；底线交给截图工具的检查和一轮独立评审。方法、评审协议和工具都在本目录里，常规任务不额外加载其他 Skill；若宿主同时安装了开源配套 Skill（如 `oil-ux` 或 `oil-motion-effect`），按各自职责协同。相对链接从本文件所在的目录算起；前端怎么实现按项目自己的约定来。
 
 ## 开始前
 
@@ -49,7 +49,7 @@ sh <skill>/scripts/check_update.sh 2>/dev/null || true
 | 存量项目里优化 UI、改流程或加新功能 | 先分清用户要哪一种：优化 UI 可以重新决定偶然形成的视觉默认值，品牌资产保留；改流程和加新功能沿用现有视觉，不走视觉方向探索。盘点现有页面、设计变量和共享组件，留基线截图，从源头修改 |
 | 整理或沉淀项目设计规范：几份设计文档打架、文档和代码对不上，或要从现有页面提炼规范 | 列出找到的规范文件和互相冲突的地方交给用户，不擅自合并、改写或删除这些文档 |
 | 截图还原 | [布局与视口](references/layout-and-viewport.md) 的“精准还原”，再从轻路径第 2 步进入 |
-| UI/UX 评审 | 读 [只读评审](references/task-review.md)，交付证据与建议后停止；不生成新方向，不进入修正循环 |
+| UI 评审 | 读 [只读评审](references/task-review.md)，交付证据与建议后停止；不生成新方向，不进入修正循环 |
 
 ## 页面类型
 
@@ -98,7 +98,6 @@ sh <skill>/scripts/check_update.sh 2>/dev/null || true
 | 已有界面润色一整页以上，或只要求评审现有界面 | 按“存量已有界面润色评审”，一轮，不打分 |
 | 小改动、局部低风险修改 | 主 Agent 自己看，不派评审者 |
 
-- 新界面有主要操作流程或用户要求验证流程时，UX 走查按 [轻量 UX 走查派发](references/ux-review.md)：不给具体用户案例和预期路径，让走查者从真实页面推断目标并走一条主要路径。修正后由主 Agent 做功能验证，不强制再派。
 - 风格开始漂移、意见反复时，保留最合适的版本并说明取舍；没完成的必需功能照实列出。
 - 并行制作时按独立页面、素材或方向分工，不让多个执行者同时改同一份共享样式。
 - 文案空泛或读着不自然时：宿主装了 [oil-tone](https://github.com/oil-oil/oil-tone) 就用它改标题、说明这类成段的文字；没装就先按本 Skill 的规则改好，再建议用户安装，同一次对话只提一次。按钮、标签和报错仍按本 Skill 的规则写。

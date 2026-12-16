@@ -23,10 +23,10 @@ Oil UI is not just a comparison generator—by default it recommends one clear v
 | **0→1 interface design** | Recommends one clear visual direction by default and builds responsive websites, apps, dashboards, or components | **Open Source** *(multi-page rollout & workspace depth in Pro)* |
 | **On-demand 3-direction comparison** | Generates an offline side-by-side HTML comparison page from one brief so you pick before full build | **Open Source** |
 | **Screenshot & prototype recreation** | Rebuilds layouts faithfully from screenshots with mobile adaptation; supports interactive pacing & real-time 3D scenes | **Open Source** *(prototype-to-code mapping audit in Pro)* |
-| **Isolated real-browser review & UX check** | Read-only visual scoring on desktop/mobile screenshots + lightweight UX walkthrough without touching files *(gracefully skips browser steps when unavailable)* | **Open Source** *(multi-round 9/10 visual polish in Pro)* |
+| **Isolated real-browser visual review** | Read-only visual scoring on desktop/mobile screenshots without touching files *(gracefully skips browser steps when unavailable)* | **Open Source** *(multi-round 9/10 visual polish in Pro)* |
 | **Existing-project UI & flow makeover** | Diagnoses live screens and renovates UI, flows, or new features from shared tokens/components without breaking business logic | **Pro** *(open source triages intent)* |
 | **`DESIGN.md` governance & deep polish** | Consolidates conflicting design docs into one `DESIGN.md`, runs structured revision rounds, and polishes single components | **Pro** *(open source flags conflicts)* |
-| **Companion specialized skills** | Free motion craft & frame-by-frame checker (`oil-motion-effect`); art-directed brand landing anchors (`oil-art-landing`) | **`oil-motion-effect`: Open Source** · **`oil-art-landing`: Pro** |
+| **Companion specialized skills** | Free motion craft & frame-by-frame checker (`oil-motion-effect`) and task-flow & UX walkthroughs (`oil-ux`); art-directed brand landing anchors (`oil-art-landing`) | **`oil-motion-effect` · `oil-ux`: Open Source** · **`oil-art-landing`: Pro** |
 
 ---
 
@@ -93,11 +93,11 @@ By default, Oil UI recommends one clear direction and confirms before building. 
 
 Candidates can be HTML files, images, or running `localhost` dev servers (with the current version placed first as a baseline). Toggle `Desktop 1280` and `Mobile 390`, inspect any candidate at actual size, navigate with arrow keys, and click **Select** to copy a ready-to-paste choice back to your agent.
 
-### 2. Real-browser inspection & lightweight UX walkthrough
+### 2. Real-browser visual inspection
 
 1. **Name the product and pick a concrete north star.** Before writing CSS, Oil UI identifies the product category, studies real peers, and anchors the design in a concrete material, setting, or visual system instead of generic adjectives.
 2. **Match screen one to the user's task.** Dashboards, tools, and catalogs open directly on real content and controls; only persuasion and brand pages get a choreographed opening layout.
-3. **Inspect real desktop & mobile screens.** After building, it opens desktop and mobile viewports (`scripts/shoot.mjs`), dispatches an isolated reviewer without build-history bias to score hierarchy and readability, and runs a lightweight UX walkthrough across primary flows.
+3. **Inspect real desktop & mobile screens.** After building, it opens desktop and mobile viewports (`scripts/shoot.mjs`), dispatches an isolated reviewer without build-history bias to score hierarchy and readability.
 4. **Finish with a subtraction pass.** Strips decorative filler while keeping one or two memorable moments sharp.
 
 > **Host capability & fallback:** Visual screenshot scoring requires an agent with image viewing plus local Chrome/Chromium/Edge (Node.js 22+); interactive walkthroughs require a runnable preview. On hosts without vision or a local browser, Oil UI still delivers the direction, layout, and code cleanly and skips screenshot-dependent checks rather than fabricating results.
@@ -108,17 +108,25 @@ Candidates can be HTML files, images, or running `localhost` dev servers (with t
   <a href="https://ui.oiloil.org/en/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=showcase-banner"><img src="./assets/readme/showcase.en.webp" width="100%" alt="Nine real English interfaces built with Oil UI: Tide surf app, Fieldwork Type foundry, Lumen Studio dashboard, Vesper API billing console, Luma sleep app, Still audio player widget, Off Hours tea store, Dispatch API docs, and Roam trip planner"></a>
 </p>
 
-### 4. Included open-source motion skill: `oil-motion-effect`
+### 4. Included open-source companion skills: `oil-motion-effect` & `oil-ux`
 
-Give AI-built interfaces tactile motion instead of sluggish default fades: presses respond immediately, popovers originate from their trigger, exits settle cleanly, and spring presets stay crisp without bouncy overshoot. Includes `motion_check.mjs` to flag boilerplate CSS/JS transitions and capture frame-by-frame contact sheets.
+**`oil-motion-effect` (Motion & Feel)**: Give AI-built interfaces tactile motion instead of sluggish default fades: presses respond immediately, popovers originate from their trigger, exits settle cleanly, and spring presets stay crisp without bouncy overshoot. Includes `motion_check.mjs` to flag boilerplate CSS/JS transitions and capture frame-by-frame contact sheets.
 
 ```bash
 npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect
 ```
 
-*(`--full-depth` is required because `oil-motion-effect` lives in `skills/oil-motion-effect/` alongside the root `oil-ui` skill.)*
-
 **[Explore interactive motion demos & guide →](https://ui.oiloil.org/en/motion-effect/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=motion-effect)**
+
+**`oil-ux` (Task Flows & Interaction UX)**: Clarify flows before building screens—trim unnecessary decisions, place confirmations ahead of irreversible actions, keep sticky actions in long tables, cover interruption recovery, and walk through real paths to catch usability blockers.
+
+```bash
+npx skills add oil-oil/oil-ui --full-depth --skill oil-ux
+```
+
+**[Explore oil-ux before/after demos →](https://ui.oiloil.org/en/ux/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=oil-ux)**
+
+*(`--full-depth` is required because `oil-motion-effect` and `oil-ux` live under `skills/` alongside the root `oil-ui` skill.)*
 
 ### 5. Comparisons & playbooks
 
@@ -135,7 +143,7 @@ npx skills add oil-oil/oil-ui --full-depth --skill oil-motion-effect
 
 ## Open Source vs. Oil UI Pro
 
-The open-source edition covers designing a new page from a blank start through visual review and a lightweight UX walkthrough. Upgrade to **Oil UI Pro** when you are renovating an existing codebase without breaking logic, governing a shared `DESIGN.md` across multi-page products, running optional multi-round polish loops, or building art-directed brand landing pages.
+The open-source edition covers designing a new page from a blank start through visual review. Upgrade to **Oil UI Pro** when you are renovating an existing codebase without breaking logic, governing a shared `DESIGN.md` across multi-page products, running optional multi-round polish loops, or building art-directed brand landing pages.
 
 | Capability | Oil UI (Open Source) | Oil UI Pro |
 | --- | :---: | :---: |
@@ -143,9 +151,9 @@ The open-source edition covers designing a new page from a blank start through v
 | Visual craft: hierarchy, typography, color, spacing, imagery, scroll storytelling | ✓ | ✓ |
 | Screenshot recreation & real-time 3D / pacing for interactive mini-games | ✓ | ✓ |
 | Companion open-source motion skill (`oil-motion-effect`) | ✓ (manual install) | ✓ (auto-installed) |
-| Independent review | One visual review + a lightweight UX walkthrough | Blind review, optional polish up to three rounds and direction comparisons |
+| Companion open-source UX skill (`oil-ux`): task flows, walkthroughs, recovery & outcome checks | ✓ (manual install) | ✓ (auto-installed) |
+| Independent visual review | One visual review | Blind review, optional polish up to three rounds and direction comparisons |
 | Dialogs, popovers and desktop and mobile layouts | | ✓ |
-| Task flow design, walkthroughs, recovery and outcome verification | Lightweight walkthrough only | Companion skill `oil-ux` |
 | Dashboards & workspaces: object-led layouts held consistent across the app | | ✓ |
 | Existing projects and new feature integration | Identifies the type of change | ✓ |
 | Prototype to production code: component mapping table & side-by-side audit | Avoids raw copy-paste | ✓ |
@@ -162,7 +170,7 @@ Beyond product UI and workspaces, **Oil UI Pro** includes the standalone compani
   <a href="https://ui.oiloil.org/en/art-landing/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=pro-art-landing"><img src="./assets/readme/art-landing.webp" width="100%" alt="Oil Art Landing examples included with Oil UI Pro: Kova, Aperture, Helixa, Serre, Bryo, Quicksilver, Succin, and Duna desktop and mobile landing pages"></a>
 </p>
 
-**Pricing & install:** Oil UI Pro is a one-time purchase (**$19.99** with lifetime updates, 100 image-generation credits, `oil-art-landing` included free, and `oil-motion-effect` auto-installed). See **[current details & checkout at ui.oiloil.org/en/pro](https://ui.oiloil.org/en/pro/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=comparison-table-pro)**, or let your agent guide sign-in, payment, and setup:
+**Pricing & install:** Oil UI Pro is a one-time purchase (**$19.99** with lifetime updates, 100 image-generation credits, `oil-art-landing` included free, and `oil-motion-effect` and `oil-ux` auto-installed). See **[current details & checkout at ui.oiloil.org/en/pro](https://ui.oiloil.org/en/pro/?utm_source=github&utm_medium=referral&utm_campaign=readme-en&utm_content=comparison-table-pro)**, or let your agent guide sign-in, payment, and setup:
 
 ```bash
 npx github:oil-oil/oil-cli install oil-ui-pro

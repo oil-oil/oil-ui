@@ -24,7 +24,7 @@ Oil UI is split into the open-source edition and Oil UI Pro. **Stronger here** n
 | Bundled styles and palettes | None; derives a direction from the product | Includes `oil-art-landing` with desktop and mobile visual anchors | None | 80 searchable UI styles, 194 palettes, 74 font pairings | Design vocabulary and anti-pattern rules | UI UX Pro Max |
 | Refinement commands | None; plain-language requests | None; plain-language requests | None | None | 24 commands (`critique`, `audit`, `polish` and more); `detect` emits SARIF | Impeccable |
 | Directions side by side | 3 directions on one offline HTML page, on request | Same | None | None | Live mode swaps element variants on a running page | Oil UI |
-| Screenshot review | One round of desktop and phone screenshot scoring plus a light UX walkthrough | Blind review plus optional multi-round 9/10 polish | No bundled script | No bundled script | `detect` scans a rendered page (needs Chrome or Edge) | Different focus |
+| Screenshot review | One round of desktop and phone screenshot scoring | Blind review plus optional multi-round 9/10 polish | No bundled script | No bundled script | `detect` scans a rendered page (needs Chrome or Edge) | Different focus |
 | Existing-project work | Identifies which path fits | Separate paths for UI refresh, flow fix and new features | No dedicated flow | No dedicated flow | README says it is strongest on existing interfaces | Impeccable (free), Oil UI Pro |
 | Install command | `npx skills add oil-oil/oil-ui --skill oil-ui -a claude-code` | `npx github:oil-oil/oil-cli install oil-ui-pro` | `npx skills add https://github.com/anthropics/claude-plugins-official --skill frontend-design` | `/plugin marketplace add nextlevelbuilder/ui-ux-pro-max-skill` | `npx impeccable install` | — |
 
@@ -42,12 +42,12 @@ From the [Open Source vs. Oil UI Pro](../../README.md#open-source-vs-oil-ui-pro)
 
 - **Existing codebases**: separate paths for a UI refresh, a flow fix and new features, without breaking business logic.
 - **Design system governance**: writes `DESIGN.md` and consolidates conflicting design rules.
-- **Independent review**: blind review plus optional multi-round 9/10 polish, overlap checks and UX risk probes.
+- **Independent review**: blind review plus optional multi-round 9/10 polish and overlap checks.
 - **Usability depth**: forms, states, dialogs and popovers, with full desktop and mobile rules.
 - **Dashboards and workspaces**: object-led layouts kept consistent across the app.
 - **Prototype to production code**: a component mapping table and a side-by-side audit.
 - **Multi-page sets**: structured revision rounds and single-component deep polish.
-- **Included skills**: `oil-art-landing` for art-directed brand landing pages; `oil-motion-effect` is installed automatically.
+- **Included skills**: `oil-art-landing` for art-directed brand landing pages; open-source `oil-motion-effect` and `oil-ux` are installed automatically.
 
 Price: $19.99 / ¥99 one-time with lifetime updates. Details: [ui.oiloil.org/en/pro](https://ui.oiloil.org/en/pro/). Do not install Pro next to the open-source edition; both answer the same requests.
 
@@ -108,7 +108,7 @@ First party, not independent: [Zenn · oiloil — UIデザインSkillを作っ�
 
 **Oil UI 不适合的情况。** 只想几十秒出草图且不看截图时，frontend-design 更轻；要用固定命令反复精修或在 CI 里拦设计问题时，Impeccable 更直接；只做单页新设计时，开源版就够。
 
-**Oil UI Pro 多做什么。** 按本仓库 README 的对照表：已有项目分 UI 翻新、流程修复和新功能三条路径；写 `DESIGN.md` 并收拢冲突规范；盲审加可选的多轮 9/10 打磨；表单、状态、弹窗和电脑与手机布局的完整规则；后台与工作区布局；原型到生产代码的组件映射；多页成套与单组件深度打磨；附赠 `oil-art-landing`，并自动安装 `oil-motion-effect`。¥99 / $19.99 一次买断，永久更新，详见 [ui.oiloil.org/pro](https://ui.oiloil.org/pro/)。
+**Oil UI Pro 多做什么。** 按本仓库 README 的对照表：已有项目分 UI 翻新、流程修复和新功能三条路径；写 `DESIGN.md` 并收拢冲突规范；盲审加可选的多轮 9/10 打磨；表单、状态、弹窗和电脑与手机布局的完整规则；后台与工作区布局；原型到生产代码的组件映射；多页成套与单组件深度打磨；附赠 `oil-art-landing`，并自动安装开源配套 `oil-motion-effect` 与 `oil-ux`。¥99 / $19.99 一次买断，永久更新，详见 [ui.oiloil.org/pro](https://ui.oiloil.org/pro/)。
 
 **安装。** Claude Code：`npx skills add oil-oil/oil-ui --skill oil-ui -a claude-code`；Codex CLI：`-a codex`；Cursor：`-a cursor`；DeepSeek Harness：`dsh plugin --profile web add github:oil-oil/dsh-oil-ui`；Pro：`npx github:oil-oil/oil-cli install oil-ui-pro`。
 
