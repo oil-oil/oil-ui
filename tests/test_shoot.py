@@ -108,6 +108,10 @@ process.stdout.write(eval(writer+'; screencastList(frames,finished)'));'''
             self.assertGreater(decoded[-1], 180, 'The appended screenshot must be the encoded last frame')
             self.assertLess(len(decoded) / (3 * 30), 3, 'A sub-second recording must not be padded to three seconds')
 
+    def test_audit_flag(self):
+        self.assertIn("audit", self.dry("--audit")["flags"])
+        self.assertNotIn("audit", self.dry()["flags"])
+
     def test_help(self):
         result = subprocess.run([NODE, str(SCRIPT), "--help"], cwd=ROOT,
                                 capture_output=True, text=True, timeout=10, encoding='utf-8')
@@ -491,6 +495,94 @@ document.querySelector('#go').onclick = () => show(document.body.dataset.state =
                                 cwd=ROOT, env=self.env, capture_output=True, text=True, timeout=90, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
+
+    def audit_sample(self, markup, *args):
+        self.page.write_text('<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">'
+                             '<link rel="icon" href="data:,"><style>body{font:18px sans-serif}button{font:inherit}</style>'
+                             + markup, encoding='utf-8')
+        output = self.folder / 'sample-out'
+        self.shoot(output, *args)
+        return json.loads((output / 'report.json').read_text(encoding='utf-8'))
+
+    def test_touch_and_interaction_lint(self):
+        rows = self.audit_sample("""
+            <style>.r button{opacity:0}.r:hover button{opacity:1}button:hover{color:red}
+            .stats{display:flex}.tiny{cursor:pointer}</style>
+            <div class="r">Row<button>More</button></div><button>Normal</button>
+            <span role="button">Go</span><div onclick="void 0">Open</div><span class="tiny">Next</span>
+            <div onclick="void 0"><button>OK</button></div><span tabindex="0" role="button">Back</span>
+            <div class="stats"><div class="metric">45</div><div class="metric">87</div></div>
+            <div role="timer">01:23</div><output>28%</output><p>12</p>
+            <table><tr><td>42</td></tr><tr><td>88</td></tr></table>
+            <script>if(navigator.maxTouchPoints !== (screen.width <= 500 || innerWidth <= 500 ? 5 : 0))
+              console.error("unexpected touch points", navigator.maxTouchPoints)</script>
+        """, '--size', 'desktop,phone,500x820')
+        self.assertEqual(len(rows), 3)
+        for row in rows:
+            self.assertNotIn('audit', row)
+            self.assertFalse(row['issues'], row)
+            rules = {item['rule']: item['count'] for item in row['lint']}
+            self.assertEqual(rules.get('hoverOnly', 0), int(row['size'] != '1440x900'), row)
+            self.assertEqual(rules['nonNativeClickable'], 3)
+            self.assertEqual(rules['tabularNums'], 6)
+
+    def test_audit_shift_and_focus(self):
+        row, = self.audit_sample("""
+            <style>#bad:focus{outline:none}main{height:260px;background:#ddd}</style>
+            <div id="gap"></div><main id="content">
+            <button id="bad" onclick="setTimeout(()=>gap.style.height='180px',650)">Save</button>
+            <span role="button">Edit</span><button style="opacity:0">Hidden</button></main>
+            <script>setTimeout(()=>gap.style.height='100px',800)</script>
+        """, '--audit', '--steps', 'click #bad', '--wait', '1000')
+        audit = row['audit']
+        self.assertGreater(audit['cls'], 0)
+        self.assertEqual({s['phase'] for s in audit['shifts']}, {'load', 'steps'}, audit)
+        self.assertTrue(any(src['pixels'] == 100 for s in audit['shifts'] for src in s['sources']))
+        self.assertEqual({i['rule'] for i in audit['keyboard']['issues']}, {'noFocusRing', 'invisibleFocus'})
+        self.assertIn('nonNativeClickable', {i['rule'] for i in row['lint']})
+
+    def test_audit_clean(self):
+        row, = self.audit_sample("""
+            <style>button:focus-visible{outline:3px solid blue}table{font-variant-numeric:tabular-nums}
+            .row .more{visibility:hidden}.row:hover .more{visibility:visible}</style>
+            <button>Save</button><div class="row"><button class="more">Edit</button><button>Edit</button></div>
+            <table><tr><td>42</td></tr><tr><td>88</td></tr></table><p>Today 123</p>
+            <span role="timer" style="font-family:monospace">12:21</span>
+        """, '--audit')
+        self.assertEqual(row['lint'], [])
+        self.assertEqual(row['audit']['cls'], 0)
+        self.assertEqual(row['audit']['shifts'], [])
+        self.assertEqual(row['audit']['keyboard']['issues'], [])
+        self.assertGreaterEqual(len(row['audit']['keyboard']['steps']), 2)
+
+    def test_audit_dynamic_focus_with_compare(self):
+        ref = self.folder / "ref.png"
+        write_solid_png(ref, 390, 844, (255, 255, 255))
+        row, = self.audit_sample("""
+            <style>#plain:focus{outline:none}</style>
+            <button id="start">Start</button>
+            <script>document.querySelector('#start').addEventListener('focus', () =>
+              document.body.insertAdjacentHTML('beforeend',
+                '<button>OK</button><button style="opacity:0">Hidden</button><button id="plain">Plain</button>'),
+              {once:true})</script>
+        """, '--audit', '--compare', str(ref))
+        walk = row['audit']['keyboard']
+        self.assertIn('compare', row)
+        self.assertEqual(len({s.get('id') for s in walk['steps'][:4]}), 4)
+        self.assertEqual([(i['rule'], i['step']) for i in walk['issues']],
+                         [('invisibleFocus', 3), ('noFocusRing', 4)])
+
+    def test_audit_focus_trap_and_loss(self):
+        rows = self.audit_sample("""
+            <button id="first">First</button><button>Last</button>
+            <script>
+            if(location.search.includes('trap')) first.onkeydown=e=>e.preventDefault();
+            else first.onfocus=()=>first.blur();
+            </script>
+        """, '--states', 'trap,loss', '--audit')
+        rules = {r['state']: [i['rule'] for i in r['audit']['keyboard']['issues']] for r in rows if 'audit' in r}
+        self.assertIn('focusTrap', rules['trap'])
+        self.assertIn('focusLost', rules['loss'])
 
     def browser_leftovers(self):
         """Processes still holding this test's temporary profiles, and the profile folders themselves."""
@@ -1619,7 +1711,7 @@ input,button{font:16px/1.6 sans-serif;background:white;color:#111;border:1px sol
 .chip{display:inline-block;border:1px solid #ccc;border-radius:6px;padding:6px 10px;margin-right:6px;min-height:24px}
 .plain{padding:12px;margin:10px 0;width:600px;min-height:60px;background:#f4f3ee}
 input,textarea{font:16px/1.6 sans-serif;border:1px solid #333;width:300px;height:30px;display:block;margin:6px 0}
-table{border-collapse:collapse}td{border:1px solid #999;padding:8px;width:140px;height:30px}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums}td{border:1px solid #999;padding:8px;width:140px;height:30px}
 .float{position:absolute;top:10px;right:10px;border:1px solid #333;width:200px;height:80px}
 """
         hints = self.lint_fixture("""
@@ -1836,7 +1928,7 @@ table{border-collapse:collapse}td{border:1px solid #999;padding:8px;width:140px;
 <h1 style="font-size:36px;font-weight:700">本月收支概览</h1>
 <h2 style="font-size:24px;font-weight:600">核心指标</h2>
 <div style="font-size:36px;font-weight:300">¥31,216</div>
-<table>
+<table style="font-variant-numeric:tabular-nums">
   <thead><tr><th style="font-size:13px;font-weight:600">类目</th><th style="font-size:13px;font-weight:600">金额</th></tr></thead>
   <tbody>
     <tr><td style="font-size:14px;font-weight:400">日常餐饮</td><td style="font-size:14px;font-weight:400">¥784</td></tr>

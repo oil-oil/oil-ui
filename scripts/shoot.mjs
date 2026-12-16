@@ -12,48 +12,57 @@ import { fileURLToPath } from "node:url";
 
 import { createChrome } from "./chrome.mjs";
 
-const HELP = `常用命令：
-  node scripts/shoot.mjs page.html --size desktop --out shots
-  node scripts/shoot.mjs page.html --size desktop --steps "click .nav button; wait 300" --out shots
-  node scripts/shoot.mjs page.html --size desktop --frames 8 --steps "send: click text=Send" --out evidence
+const HELP = `常用命令（六个核心参数）
+  node scripts/shoot.mjs page.html --size desktop,mobile --review-pack --out shots
+  node scripts/shoot.mjs page.html --steps "click .save; wait 300" --audit
+  node scripts/shoot.mjs page.html --mark "1=.save"
 
 用法：node shoot.mjs <页面地址、文件、manifest.json 或目录> [...] [选项]
-多个本地 HTML 也可用逗号分隔；多目标共用服务器和浏览器，默认生成带名称的 sheet.png。
-
-  --out <目录>          输出目录，默认 ./shots
-  --root <目录>         本地页面的静态服务根目录，默认按页面和 cwd 推断；共享资源用项目根
   --size <尺寸,...>     默认 390x844；desktop=1440x900，phone/mobile=390x844，可混用数字尺寸；末尾加 :full 单独截该尺寸整页（如 desktop,desktop:full,mobile）
+  --out <目录>          输出目录，默认 ./shots
+  --steps "<动作>"      可写多次，每组从重新打开的页面开始；组名前可写任意文字和冒号："编辑并保存: click .save"
+  --review-pack         保留 PNG 原图的同时，另出一份单边 ≤1600px 的轻量 WebP 评审图（<名>-review.webp）
+  --audit               截图后另测弱网无缓存 CLS 和连续 Tab 焦点，结果见 report.json 的 audit
+  --mark "1=<选择器>;..." 给匹配的元素画框和编号，另出标注版；不写编号时按顺序编号
+
+进阶与兼容参数
+多状态与截图范围（多个本地 HTML 可用逗号分隔，默认生成带名称的 sheet.png）
+  --root <目录>         本地页面的静态服务根目录，默认按页面和 cwd 推断；共享资源用项目根
   --states <a,b,...>    依次用 ?state=<名字> 打开并各截一张；页面本来就读这个参数时才用，交互后的画面用 --steps
   --param <名字>        状态参数名，默认 state
   --query <查询参数>    给地址加参数，例如 --query "a=1&b=2"；可和 --states 一起用
   --zoom <倍数,...>     默认 1；例如 --zoom 1,2，每个倍数各出一套；配 --evidence 时覆盖默认截图倍数
   --full                截整页，默认只截视口；页面在内部容器里滚动或有贴住视口的固定外壳时会提示改截视口
   --selector <选择器>   只截匹配元素的区域，自动滚入视口；不与 --full、--record、--frames、--motion、--entry、--evidence 同用
-  --review-pack         保留 PNG 原图的同时，另出一份单边 ≤1600px 的轻量 WebP 评审图（<名>-review.webp）
   --concurrency <数量>  多尺寸/多目标并发标签页上限（1–16，默认 4）
   --font-wait <毫秒>    外链字体等待上限，默认 1200（0 表示不等待字体）
   --thumb               快速缩略图：按 0.5 倍分辨率截视口，缩短等待并跳过可读性检查
   --mask                另截一份遮掉全部文字的版本
   --sheet               把状态拼成并排图，配合 --mask 再拼遮字版
   --no-sheet            多目标截图时不自动生成 sheet.png
-  --mark "1=<选择器>;..." 给匹配的元素画框和编号，另出标注版；不写编号时按顺序编号
-  --steps "<动作>"      可写多次，每组从重新打开的页面开始；组名前可写任意文字和冒号："编辑并保存: click .save"
+  --wait <毫秒>         显式指定页面加载后等待时间；静态截图未传时自动快结算，录屏/动效默认 400
+  --timeout-scale <倍数> 整体放宽协议、启动和编码超时，例如 --timeout-scale 2；默认 1
+  --dry-run             只检查选项和动作写法，输出解析 JSON，不启动浏览器
+
+录屏与动效序列（--audit 用于标准截图，不与 --thumb、--record、--frames、--evidence 同用）
+  node scripts/shoot.mjs page.html --size desktop --frames 8 --steps "send: click text=Send" --out evidence
   --record              每组录屏并留最后一个变化动作的三帧；无名组沿用 record.mp4、motion-start/mid/end.jpg
   --entry               配合 --record 或 --frames，先取帧再打开页面，捕捉首次出场
   --hold <毫秒>         动作结束后再录多久，默认 1200
   --motion              探测首次进入、动作反馈、首屏滚动和从头滚到底的动效；单屏跳过滚动
   --evidence            一次取齐状态截图、并排图和遮字并排图、首状态 2 倍图、动效探测、
                         首次出场录屏和每组动作录屏；显式 --zoom 按倍数截每个状态；一项失败仍继续
+  --frames <帧数>       只出 motion[-组名]-sequence.png：均匀取 2–120 帧并标时间，不编码视频；加 --record 才同时出视频
+                        默认最多 4 列，--columns 可改；--evidence 配 --frames 也用序列图代替视频
+
+参考图比对（不与 --record、--frames、--evidence 同用）
   --compare <参考图>    截图与 png/jpg/webp 参考图出四格对比和九宫格差异报告
-  --wait <毫秒>         显式指定页面加载后等待时间；静态截图未传时自动快结算，录屏/动效默认 400
-  --timeout-scale <倍数> 整体放宽协议、启动和编码超时，例如 --timeout-scale 2；默认 1
-  --dry-run             只检查选项和动作写法，输出解析 JSON，不启动浏览器
+
+独立拼图（不与页面或截图选项混用）
   --stitch <图片>       拼图，不需要页面：可写多次，每张后面可接 --label <标注>；输出 stitch.png，--columns <列数> 默认 2
   --match-width <像素>  跟在各张 --stitch 后，填同一共有元素在该原图里的像素宽；统一到首图元素宽，所有图都要填
   --scale <倍数>        跟在 --stitch 后，显式缩放该图，未填的为 1；不与 --match-width 混用
   --crop <x,y,宽,高>   拼图统一缩放后，从每张图左上角起裁同一矩形；全局只写一次，不含标注，超出任一图时报错
-  --frames <帧数>       只出 motion[-组名]-sequence.png：均匀取 2–120 帧并标时间，不编码视频；加 --record 才同时出视频
-                        默认最多 4 列，--columns 可改；--evidence 配 --frames 也用序列图代替视频
 
 同一比例并排对照（图片路径有空格时加引号）：
   node scripts/shoot.mjs --stitch ref.png --match-width 240px --label 参考 --stitch shot.png --match-width 300 --label 当前 --crop "0,0,800,600" --out shots
@@ -269,7 +278,7 @@ if (!args.length || args.includes("--help") || args.includes("-h")) { console.lo
 const opt = { out: "shots", size: "390x844", param: "state", zoom: "1", hold: "1200", wait: "400" };
 const options = [...HELP.matchAll(/^  (--\S+)/gm)].map((m) => m[1]);
 options.push("--label", "--columns", "--frames");
-const booleanOptions = new Set(["full", "thumb", "mask", "sheet", "record", "motion", "entry", "evidence", "dry-run", "force", "no-sheet", "review-pack"]);
+const booleanOptions = new Set(["audit", "full", "thumb", "mask", "sheet", "record", "motion", "entry", "evidence", "dry-run", "force", "no-sheet", "review-pack"]);
 const flags = new Set(), stepsInputs = [], positional = [], suppliedOptions = new Set(), stitchInputs = [];
 let lastFlag = null;
 for (let i = 0; i < args.length; i++) {
@@ -402,6 +411,7 @@ if (stitching) {
 }
 if (opt.frames !== undefined && (!/^\d+$/.test(opt.frames) || !Number.isSafeInteger(+opt.frames) || +opt.frames < 2 || +opt.frames > 120)) fail(`--frames 需要 2–120 的整数，收到 ${opt.frames}；例如 page.html --record --frames 8`);
 const captureMotion = flags.has("record") || opt.frames !== undefined;
+if (flags.has("audit") && (captureMotion || flags.has("thumb") || flags.has("evidence"))) fail("--audit 用于标准截图，不与 --record、--frames、--thumb 或 --evidence 同用");
 if (opt.columns !== undefined && (!/^\d+$/.test(opt.columns) || !Number.isSafeInteger(+opt.columns) || +opt.columns < 1)) fail(`--columns 需要正整数，收到 ${opt.columns}；例如 --stitch before.png --stitch after.png --columns 2`);
 if (opt.columns !== undefined && !stitching && opt.frames === undefined) fail(`--columns 需要配合 --stitch 或 --frames，收到 --columns ${opt.columns}；例如 page.html --record --frames 8 --columns 4`);
 if (flags.has("thumb")) {
@@ -793,10 +803,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function setViewport(w, h, scale) {
   await cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: scale, mobile: w < 600 });
-  await cdp("Emulation.setTouchEmulationEnabled", { enabled: w < 600 });
+  await cdp("Emulation.setTouchEmulationEnabled", w <= 500 ? { enabled: true, maxTouchPoints: 5 } : { enabled: w < 600 });
 }
 
-async function open(url, wait = Number(opt.wait), { smartWait = false } = {}) {
+async function open(url, wait = Number(opt.wait), { smartWait = false, cold = false } = {}) {
   const sess = activeSession(), sid = sess.sessionId;
   return during(`${currentCtx()} / 打开页面 ${url}`, async () => {
     let loadedListener, timer, fontGuardTimer;
@@ -806,7 +816,7 @@ async function open(url, wait = Number(opt.wait), { smartWait = false } = {}) {
       loadedListener = (m) => {
         if (m.sessionId !== sid) return;
         if (m.method === "Page.loadEventFired") { done(); return; }
-        if (m.method === "Page.domContentEventFired" && fontWaitMs >= 0 && !fontGuardTimer) {
+        if (m.method === "Page.domContentEventFired" && !cold && fontWaitMs >= 0 && !fontGuardTimer) {
           // 慢速外链字体（@font-face）也会阻塞 window.onload；DOM 就绪且非字体图片已加载完后，按 --font-wait 兜底放行。
           const checkFontOnly = async () => {
             if (loadFired || transportFailure) return;
@@ -824,21 +834,21 @@ async function open(url, wait = Number(opt.wait), { smartWait = false } = {}) {
         }
       };
       listeners.push(loadedListener);
-      timer = setTimeout(done, timeoutMs(15000));
+      timer = setTimeout(done, cold ? 15000 : timeoutMs(15000));
     });
     try {
       let nav, retried = false;
       try { nav = await cdp("Page.navigate", { url }); }
       catch (error) {
-        if (error.code !== "NAVIGATION_TIMEOUT") throw error;
+        if (cold || error.code !== "NAVIGATION_TIMEOUT") throw error;
         retried = true; await sleep(300); nav = await cdp("Page.navigate", { url });
       }
       // 被取消或超时都不等于打不开：浏览器自己的导航偶尔会打断这一次，只补试一次。
-      if (!retried && nav.errorText === "net::ERR_ABORTED") { await sleep(300); nav = await cdp("Page.navigate", { url }); }
+      if (!cold && !retried && nav.errorText === "net::ERR_ABORTED") { await sleep(300); nav = await cdp("Page.navigate", { url }); }
       if (nav.errorText) throw new Error(`打不开 ${url}：${nav.errorText}`);
       const fontStart = Date.now();
       await loaded;
-      const fontRemaining = Math.max(0, fontWaitMs - (Date.now() - fontStart));
+      const fontRemaining = cold ? 0 : Math.max(0, fontWaitMs - (Date.now() - fontStart));
       if (fontRemaining > 0) {
         await evaluate(`document.fonts ? Promise.race([document.fonts.ready.then(() => true), new Promise((ok) => setTimeout(() => ok(false), ${fontRemaining}))]) : true`);
       }
@@ -886,8 +896,11 @@ async function check() {
 
 // ---------- 可读性与渲染提示：对比度、过小字号、过紧行高、停在透明 ----------
 // 在页面里运行，不能引用外层变量。
-function lintPage() {
+function lintPage(mobileTouch) {
   const LABELS = {
+    hoverOnly: "触屏无法悬停，请提供可见的点击入口",
+    tabularNums: "对齐数字列和动态读数，建议设置 font-variant-numeric: tabular-nums",
+    nonNativeClickable: "点击控件无法用 Tab 聚焦，建议改用原生按钮或补齐 tabindex 和键盘操作",
     contrastLow: "文字对比度不达标（14px 以下的小字和占位文字低于 4.5:1，其他文字低于 3:1，大字低于 2.5:1）",
     smallText: "文字小于 11px", tightLeading: "多行正文行高过紧",
     stuck: "首屏有内容停在透明状态（出场动画没触发？）",
@@ -1582,12 +1595,100 @@ function lintPage() {
     }
   }
 
+  // 只看重复的数字列、并列指标和动态读数，不扫正文里的数字。
+  const numeric = (el) => /^[+\-−$¥￥€]?\s*\d[\d,.:\s]*[%％万亿]?$/.test(el.textContent.trim());
+  const readings = new Set();
+  for (const table of document.querySelectorAll("table")) {
+    const columns = new Map();
+    for (const row of table.rows) for (const cell of row.cells) {
+      if (cell.tagName !== "TD" || cell.colSpan !== 1 || !numeric(cell) || !shown(cell)) continue;
+      if (!columns.has(cell.cellIndex)) columns.set(cell.cellIndex, []);
+      columns.get(cell.cellIndex).push(cell);
+    }
+    for (const cells of columns.values()) if (cells.length >= 2) cells.forEach(el => readings.add(el));
+  }
+  const metrics = new Map();
+  for (const el of document.querySelectorAll('[role=timer],output,[aria-live],.timer,.countdown,.metric,.stat,.kpi,[data-metric],.value,strong,b')) {
+    if (!numeric(el) || !shown(el)) continue;
+    if (el.matches('[role=timer],.timer,.countdown') || (el.matches('output,[aria-live]:not([aria-live=off])') && /[%％:]/.test(el.textContent))) {
+      readings.add(el);
+      continue;
+    }
+    const card = el.closest(".metric,.stat,.kpi,[data-metric]") || el.parentElement;
+    const group = card?.parentElement;
+    if (!group || (!card.matches(".metric,.stat,.kpi,[data-metric]") && parseFloat(css(el).fontSize) < 24)) continue;
+    if (!metrics.has(group)) metrics.set(group, new Map());
+    metrics.get(group).set(card, el);
+  }
+  for (const [group, cards] of metrics) {
+    if (cards.size >= 2 && /flex|grid/.test(css(group).display)) cards.forEach(el => readings.add(el));
+  }
+  for (const el of readings) {
+    const value = el.childElementCount === 1 && el.firstElementChild.textContent.trim() === el.textContent.trim() ? el.firstElementChild : el;
+    const s = css(value);
+    if (opacity(value) && !s.fontVariantNumeric.includes("tabular-nums") && !/["']tnum["'](?!\s+(?:0|off))/.test(s.fontFeatureSettings)
+        && !/mono|courier|menlo|consolas|fixedsys/i.test(s.fontFamily.split(",")[0])) add("tabularNums", value);
+  }
+
+  const native = 'a[href],button,input,select,textarea,summary,label,[contenteditable=true]';
+  for (const el of document.querySelectorAll("div,span")) {
+    const explicit = el.matches('[onclick],[role=button]') || typeof el.onclick === "function";
+    if (!explicit && (el.childElementCount || !el.textContent.trim() || css(el).cursor !== "pointer" || el.parentElement && css(el.parentElement).cursor === "pointer")) continue;
+    if (el.tabIndex >= 0 || el.closest(native + ',[inert],[aria-disabled=true]') || el.querySelector(native)
+        || el.parentElement?.closest('[role=button],[onclick],[tabindex="0"]') || !shown(el) || !opacity(el)) continue;
+    if (!explicit && (el.offsetWidth > 240 || el.offsetHeight > 80)) continue;
+    add("nonNativeClickable", el);
+  }
+
+  if (mobileTouch) {
+    const controls = 'button,a[href],input,[role=button],[onclick]';
+    const hidden = [...document.querySelectorAll(controls)].filter(el => !el.matches(":disabled") && (!shown(el) || !opacity(el)));
+    const flagged = new Set();
+    const name = el => (el.getAttribute("aria-label") || el.textContent || "").trim();
+    const visit = rules => {
+      for (const rule of rules) {
+        if (rule instanceof CSSMediaRule && !matchMedia(rule.conditionText).matches) continue;
+        if (rule instanceof CSSGroupingRule) visit(rule.cssRules);
+        if (!rule.selectorText?.includes(":hover") || !rule.style) continue;
+        const s = rule.style;
+        if (!(s.opacity || s.visibility || s.display)) continue;
+        for (const part of rule.selectorText.split(",")) {
+          if (!part.includes(":hover") || /:not\(|:has\(/.test(part)) continue;
+          const selector = part.replaceAll(":hover", ":is(*)");
+          for (const el of hidden) {
+            if (flagged.has(el)) continue;
+            let target;
+            try { target = el.closest(selector); } catch { continue; }
+            if (!target) continue;
+            const base = css(target);
+            if (!(base.opacity === "0" && Number(s.opacity) > 0 || base.visibility === "hidden" && s.visibility === "visible"
+                || base.display === "none" && s.display && s.display !== "none")) continue;
+            const scope = target.parentElement;
+            if (!scope || !shown(scope) || !opacity(scope) || target.closest("[inert],[hidden]")) continue;
+            if (el !== target && (css(el).display === "none" || css(el).opacity === "0")) continue;
+            if (scope.matches(controls) || scope.hasAttribute("aria-expanded")) continue;
+            if ([...scope.querySelectorAll(controls)].some(other => shown(other) && opacity(other) &&
+                ((name(el) && name(el) === name(other)) || (target.id && other.getAttribute("aria-controls") === target.id)))) continue;
+            flagged.add(el);
+            add("hoverOnly", el, part.trim());
+          }
+        }
+      }
+    };
+    if (hidden.length) for (const sheet of document.styleSheets) {
+      if (sheet.disabled || (sheet.media.mediaText && !matchMedia(sheet.media.mediaText).matches)) continue;
+      let rules;
+      try { rules = sheet.cssRules; } catch { continue; } // 跨域样式表不可读
+      visit(rules);
+    }
+  }
+
   return [...found.values()];
 }
 
-async function lint() {
+async function lint(w) {
   try {
-    return await evaluate(`(${lintPage.toString()})()`);
+    return await evaluate(`(${lintPage.toString()})(${w <= 500})`);
   } catch (error) {
     return [{ rule: "lintError", label: "可读性检查没跑完", count: 1, examples: [error.message.slice(0, 160)] }];
   }
@@ -2708,6 +2809,172 @@ function planCaptureJobs(targetEntries, selectedStates, selectedZooms, selectedG
   return { jobs, sheetGroups };
 }
 
+// 在导航前或交互前安装。两次采样属于不同时间线，分别统计会话窗口。
+function observeShifts() {
+  const entries = [];
+  const collect = records => {
+    for (const e of records) {
+      if (e.hadRecentInput || !e.value) continue;
+      const sources = (e.sources || []).map(({ node, previousRect: a, currentRect: b }) => ({
+        element: node?.id ? "#" + node.id : (node?.localName || "?") + " " + (node?.textContent || "").trim().slice(0, 32),
+        pixels: Math.round(Math.hypot(b.x - a.x, b.y - a.y)),
+      }));
+      entries.push({ time: e.startTime, value: e.value, sources });
+    }
+  };
+  const observer = new PerformanceObserver(list => collect(list.getEntries()));
+  observer.observe({ type: "layout-shift" });
+  window.__oilReadShifts = () => {
+    collect(observer.takeRecords());
+    observer.disconnect();
+    delete window.__oilReadShifts;
+    return entries;
+  };
+}
+
+function clsScore(entries) {
+  let start = 0, previous = 0, sum = 0, peak = 0;
+  for (const { time, value } of entries) {
+    if (!sum || time - previous >= 1000 || time - start >= 5000) { start = time; sum = 0; }
+    previous = time;
+    peak = Math.max(peak, sum += value);
+  }
+  return peak;
+}
+
+async function coldLoad({ url, w, h, zoom }) {
+  const sess = await createPageSession({ isolateContext: true });
+  try {
+    return await sessionStore.run(sess, async () => {
+      await setViewport(w, h, zoom);
+      await cdp("Page.bringToFront");
+      await cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
+      await cdp("Network.enable");
+      await cdp("Network.setCacheDisabled", { cacheDisabled: true });
+      await cdp("Network.emulateNetworkConditions", {
+        offline: false, latency: 2000, downloadThroughput: 500000 * 0.8 / 8, uploadThroughput: 500000 * 0.8 / 8,
+      });
+      await cdp("Page.addScriptToEvaluateOnNewDocument", { source: "(" + observeShifts + ")()" });
+      // 等待慢字体和图片，15 秒加载上限后再保留 1.5 秒观察异步内容。
+      let expired = false;
+      const guard = setTimeout(() => { expired = true; cdp("Page.stopLoading").catch(() => {}); }, 15000);
+      try { await open(url, 1500, { cold: true }); }
+      finally { clearTimeout(guard); }
+      const result = await evaluate("({ entries: window.__oilReadShifts(), partial: document.readyState !== 'complete' || document.fonts.status === 'loading' })");
+      result.partial ||= expired;
+      return result;
+    });
+  } finally { await closePageSession(sess); }
+}
+
+function startTabWalk() {
+  const modal = 'dialog[open],[aria-modal=true]';
+  const scope = document.querySelector(':modal') || document.body;
+  const anchor = document.createElement("span");
+  anchor.tabIndex = -1;
+  scope.prepend(anchor);
+  anchor.focus({ preventScroll: true });
+  anchor.remove();
+  scrollTo({ top: 0, behavior: "instant" });
+  const selector = "a[href],button,input,textarea,select,summary,[tabindex],[contenteditable=true]";
+  const candidates = [...scope.querySelectorAll(selector)]
+    .filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && !el.closest("[inert]") && el.getClientRects().length && getComputedStyle(el).visibility === "visible");
+  const paint = el => {
+    const s = getComputedStyle(el);
+    return [s.outlineStyle === "none" || s.outlineWidth === "0px" ? "" : s.outline,
+      s.boxShadow, s.borderColor, s.backgroundColor, s.color, s.textDecoration, s.transform].join("|");
+  };
+  const before = new Map(candidates.map(el => [el, paint(el)]));
+  const ids = new Map(candidates.map((el, i) => [el, i]));
+  // 上一次聚焦可能插入新控件。下一次 Tab 前记录未聚焦样式。
+  const snapshot = () => {
+    for (const el of scope.querySelectorAll(selector)) {
+      if (!before.has(el) && el !== document.activeElement && el.getClientRects().length) before.set(el, paint(el));
+    }
+  };
+  document.addEventListener("keydown", snapshot, true);
+  const seen = new Set();
+  let received = false;
+  const onFocus = () => { received = true; };
+  document.addEventListener("focusin", onFocus, true);
+  window.__oilTabWalk = {
+    stop() {
+      document.removeEventListener("keydown", snapshot, true);
+      document.removeEventListener("focusin", onFocus, true);
+      delete window.__oilTabWalk;
+    },
+    read() {
+      const el = document.activeElement;
+      const body = !el || el === document.body;
+      const lost = body && (received || candidates.some(e => e.isConnected && !seen.has(e) && !e.matches("input[type=radio]")));
+      received = false;
+      if (body) return { element: "BODY", lost };
+      seen.add(el);
+      if (!ids.has(el)) ids.set(el, ids.size);
+      const r = el.getBoundingClientRect();
+      let hidden = !r.width || !r.height || r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth;
+      for (let p = el; p; p = p.parentElement) hidden ||= getComputedStyle(p).opacity === "0";
+      return {
+        element: el.localName + (el.id ? "#" + el.id : " " + (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 32)),
+        id: ids.get(el), modal: !!el.closest(modal), hidden,
+        unchanged: before.get(el) === paint(el),
+      };
+    },
+  };
+}
+
+async function keyboardAudit() {
+  const steps = [], issues = [];
+  await cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
+  try {
+    await mouse("mouseMoved", -1, -1);
+    await evaluate("(" + startTabWalk + ")()");
+    for (let i = 0; i < 60; i++) {
+      for (const type of ["rawKeyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", {
+        type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9,
+      });
+      await sleep(60);
+      const focus = await evaluate("window.__oilTabWalk.read()");
+      const { element, id, modal, hidden, unchanged, lost } = focus;
+      steps.push({ element, id });
+      const warn = rule => issues.push({ rule, step: i + 1, element });
+      if (element === "BODY") {
+        if (lost) warn("focusLost");
+        break; // 正常走到浏览器地址栏时也会回到 BODY
+      }
+      if (!steps.slice(0, -1).some(s => s.id === id)) {
+        if (hidden) warn("invisibleFocus");
+        else if (unchanged) warn("noFocusRing");
+      }
+      if ([1, 2, 3, 4, 5, 6].some(n => steps.length >= 3 * n &&
+          steps.slice(-2 * n).every((s, j) => s.id === steps[steps.length - 3 * n + j].id))) {
+        if (!modal) warn("focusTrap");
+        break;
+      }
+    }
+    return { steps, issues };
+  } finally {
+    try { await evaluate("window.__oilTabWalk?.stop()"); }
+    finally { await cdp("Emulation.setFocusEmulationEnabled", { enabled: false }); }
+  }
+}
+
+async function auditPage(job) {
+  // 交互只执行一次，避免在慢速加载时重复提交用户动作。
+  let interaction = [];
+  if (job.group.steps.length) {
+    await sleep(900);
+    interaction = await evaluate("window.__oilReadShifts?.() ?? null");
+    if (!interaction) throw new Error("交互期间页面已切换或采样中断，无法计算交互 CLS");
+  }
+  const keyboard = await keyboardAudit();
+  const { entries, partial } = await coldLoad(job);
+  const scores = { load: clsScore(entries), steps: clsScore(interaction) };
+  const cls = Math.max(scores.load, scores.steps);
+  const shifts = [...entries.map(e => ({ ...e, phase: "load" })), ...interaction.map(e => ({ ...e, phase: "steps" }))];
+  return { cls, scores, shifts, partial, keyboard };
+}
+
 async function runCaptureJob(job, parallel) {
   const { w, h, zoom, group, state, suffix, name, primaryFile, primaryReviewFile, primaryIsFull, hasExtraFull, fullFile, fullReviewFile, useMask, meta, candidate } = job;
   const thumb = flags.has("thumb"), settleBudget = thumb ? 300 : 2000;
@@ -2720,6 +2987,7 @@ async function runCaptureJob(job, parallel) {
     await setViewport(w, h, zoom);
     await open(job.url, Number(opt.wait), { smartWait: fastStatic });
     let waited = await settleAnimations(settleBudget, { fastFinish: fastStatic });
+    if (flags.has("audit") && group.steps.length) await evaluate("(" + observeShifts + ")()");
     await runSteps(group.steps);
     waited += await settleAnimations(settleBudget - waited, { fastFinish: fastStatic });
     return waited;
@@ -2751,7 +3019,7 @@ async function runCaptureJob(job, parallel) {
     const shotRes = await screenshot(primaryPath, primaryIsFull, clip);
     const review = primaryReviewFile ? await captureReviewPack(join(out, primaryReviewFile), { full: primaryIsFull, clipOverride: clip, w, h, zoom, contentSize: shotRes.contentSize }) : null;
     sharedIssues = await check();
-    sharedHints = thumb ? [] : await lint();
+    sharedHints = thumb ? [] : await lint(w);
     entry = { file: primaryFile, ...primaryMeta, ...(thumb ? { thumb: true } : {}), animationWaitMs: sharedAnimWait, issues: sharedIssues, lint: sharedHints, ...(note ? { note } : {}), ...(review ? { review } : {}) };
     jobLines.push(shotLine(primaryFile, sharedIssues, sharedHints));
     jobReport.push(entry);
@@ -2801,6 +3069,19 @@ async function runCaptureJob(job, parallel) {
       } finally { if (!browserNeedsRestart && !transportFailure) await evaluate(`(document.getElementById("oil-mask")?.remove(), true)`); }
     });
   }
+  if (flags.has("audit")) {
+    try {
+      const audit = entry.audit = await auditPage(job);
+      const { steps, issues } = audit.keyboard;
+      const hints = [...new Set(issues.map(i => i.rule))].join("、");
+      jobLines.push(`${primaryFile} audit：CLS ${audit.cls.toFixed(4)}（${audit.shifts.length} 次跳动${audit.partial ? "，加载未完成" : ""}），Tab ${steps.length} 步，${issues.length} 个提示 ${hints}`);
+    } catch (error) {
+      if (transportFailure) throw error;
+      entry.audit = { error: error.message };
+      jobLines.push(`${primaryFile} audit 失败：${error.message}`);
+      process.exitCode = 1;
+    }
+  }
   if (refImage) {
     const compareFile = `${name}-compare.png`;
     await runSubItem(compareFile, meta, async () => {
@@ -2822,7 +3103,8 @@ async function executeCapturePlan(targetEntries, selectedStates, selectedZooms, 
     lane.push(job);
   }
   const lanes = [...laneMap.values()];
-  const effectiveConcurrency = workerAttempt === "1" ? 1 : Math.min(maxConcurrency, lanes.length);
+  // 后台标签页可能不绘制首帧，CLS 验收时逐个前置页面。
+  const effectiveConcurrency = workerAttempt === "1" || flags.has("audit") ? 1 : Math.min(maxConcurrency, lanes.length);
   const results = new Array(jobs.length);
 
   if (effectiveConcurrency <= 1) {

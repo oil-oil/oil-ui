@@ -42,6 +42,7 @@ node <skill>/scripts/shoot.mjs index.html --size desktop,desktop:full,mobile --r
 | 要什么 | 加上 |
 | --- | --- |
 | 按任务设备取标准视口 | 跨端用 `index.html --size desktop,mobile --out shots`；单端用 `--size mobile` 或 `--size desktop`（省略尺寸默认手机；只看整体可加 `--thumb`） |
+| 验收布局稳定性和键盘操作 | `--size desktop,mobile --audit`，另开弱网无缓存页面，原页按 Tab 走查。配合 `--steps` 只执行一次动作，加载与交互分别取 CLS，较高值及明细见 `report.json` 的 `audit` |
 | 同一次页面打开内同时截视口、整页与评审图 | `--size desktop,desktop:full,mobile --review-pack`（原图保持 PNG，另出单边 ≤1600px 的轻量 WebP 评审图） |
 | 一次截完多个候选并出并排图 | 直接传候选目录（如 `explore`）或多个 HTML 文件，同一次浏览器会话截完并自动出 `sheet.png` |
 | 只看改过的局部组件或区域 | `--selector ".card"`，自动滚入视口并只截该元素区域 |
@@ -85,7 +86,7 @@ node <skill>/scripts/curate-media.mjs fetch T2 --maps all --resolution 1k --dir 
 
 确需自写 Puppeteer/Playwright 脚本时，加 `--use-mock-keychain --password-store=basic` 并用临时用户数据目录，避免 macOS 反复弹钥匙串授权。
 
-标准截图（非 `--thumb`）会自动在 `report.json` 的 `issues` 与 `lint` 中检查运行报错、坏图、横向溢出、弹窗按钮越界、可读性（字号、对比度、行高）以及常见 AI 味视觉缺陷，并在输出里直接给出位置与修复建议。写代码前先避开 4 类高频触发项：
+标准截图（非 `--thumb`）会自动在 `report.json` 的 `issues` 与 `lint` 中检查运行报错、坏图、横向溢出、弹窗按钮越界、可读性（字号、对比度、行高）、数字对齐、键盘可聚焦性、手机端仅悬停可见的操作以及常见 AI 味视觉缺陷，并在输出里直接给出位置与修复建议。写代码前先避开 4 类高频触发项：
 - 同屏 ≥3 块各自加框/投影，或 ≥4 张灰底独立填充白卡；
 - 同屏/同列表重复同色状态或告警胶囊；
 - 正文/列表字重 ≥600 泛滥或大号指标数字全员加粗；
