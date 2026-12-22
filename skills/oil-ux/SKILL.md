@@ -4,7 +4,7 @@ description: 新做网页、后台或手机应用而操作流程还没定时使�
 license: MIT
 compatibility: 可独立阅读需求与设计材料。实际走查需要可操作的页面或原型，独立走查还需要隔离的执行者。
 metadata:
-  version: "0.37.0"
+  version: "0.38.0"
 ---
 
 # oil-ux

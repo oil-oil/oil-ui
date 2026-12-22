@@ -8,7 +8,7 @@ allowed-tools:
   - Bash(py -3 *check_update.py*)
   - Bash(node *oiloil-image.mjs preflight*)
 metadata:
-  version: "0.37.0"
+  version: "0.38.0"
   compatibility: "Host-neutral UI design workflow (Claude Code, Cursor, Codex, Windsurf, Cline, Antigravity, OpenCode). Optional style-comparison generator requires Python 3.10+ standard library and a modern browser; optional local screenshot, media, and image helper scripts require Node.js 22+ (with local Chrome/Chromium/Edge for screenshots and optional ffmpeg for video). 核心为宿主中立的文本流程，不依赖其他 Skill 或指定模型；可选风格对比页生成器需 Python 3.10+ 标准库与现代浏览器，本机截图、素材筛选与生图辅助脚本需 Node.js 22+（截图需本机 Chrome/Chromium/Edge，录屏可选配 ffmpeg）。实际视觉验收需要看图能力；交互验收需要可操作环境；独立评审需要隔离上下文且能看图的执行者。"
 ---
 
@@ -47,6 +47,7 @@ sh <skill>/scripts/check_update.sh 2>/dev/null || true
 | 单个组件，要打磨到极致或做出辨识度 | 走轻路径，范围只是这个组件，只做一个方向：先定一个视觉主角，从它取色，力气集中在主操作那一刻 |
 | 把用户已认可的原型实现为真实项目的代码 | 原型只当视觉标准：不用 iframe 嵌入，不把原型的样式和脚本整段搬进工程；用项目已有的组件、样式变量和组件库实现，不引入同类的第二个库 |
 | 存量项目里优化 UI、改流程或加新功能 | 先分清用户要哪一种：优化 UI 可以重新决定偶然形成的视觉默认值，品牌资产保留；改流程和加新功能沿用现有视觉，不走视觉方向探索。盘点现有页面、设计变量和共享组件，留基线截图，从源头修改 |
+| 给了目标式指令（`优化 improve` / `简化 simplify` / `设计感 craft` / `换风格 explore` / `统一 unify` / `手机端 mobile` / `评审 review`），或只发 Skill 名/`help` | [目标式指令](references/goal-directives.md)：每个目标改什么、不能动什么、在哪里停，以那份文件为准；只发 Skill 名时回菜单，不改文件。`统一` 在本版本只排查冲突：交冲突清单和建议标准，不改文档和页面 |
 | 整理或沉淀项目设计规范：几份设计文档打架、文档和代码对不上，或要从现有页面提炼规范 | 列出找到的规范文件和互相冲突的地方交给用户，不擅自合并、改写或删除这些文档 |
 | 截图还原 | [布局与视口](references/layout-and-viewport.md) 的“精准还原”，再从轻路径第 2 步进入 |
 | UI 评审 | 读 [只读评审](references/task-review.md)，交付证据与建议后停止；不生成新方向，不进入修正循环 |

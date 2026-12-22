@@ -77,6 +77,22 @@ Install oil-ui for me by running: npx skills add oil-oil/oil-ui --skill oil-ui
 - **Screenshot recreation:** `"Use oil-ui to recreate this page faithfully from the screenshot and add a 390px mobile layout."`
 - **Existing-project polish:** `"Use oil-ui to diagnose visual clutter on this existing page and propose improvements that follow our current design system without breaking logic."`
 
+### Say the goal in one word
+
+Not sure how to describe it? Add a goal word and the part you want changed after the Skill name, for example `/oil-ui simplify the settings page`:
+
+| Goal | What it does |
+| --- | --- |
+| `improve` | Keeps the current style and fixes alignment, spacing, and hierarchy |
+| `simplify` | Removes extra borders, decoration, and repeated information without dropping features |
+| `craft` | Replaces the template look with stronger type, tighter color, and refined details |
+| `explore` | Shows three different directions so you can pick one |
+| `unify` | Finds where pages disagree on colors, corners, and components, and proposes one standard |
+| `mobile` | Fixes the phone layout and leaves desktop alone |
+| `review` | Lists problems without changing any code |
+
+Send only the Skill name to see this menu.
+
 Share any brand assets, screenshots, or existing files you have. Intermediate drafts and screenshots stay in `.oil-ui`; final code and production assets are written directly to your project.
 
 ---
