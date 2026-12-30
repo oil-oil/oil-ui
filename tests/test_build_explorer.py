@@ -92,6 +92,130 @@ finally{clearTimeout(deadline);chrome.kill();}
                               capture_output=True, text=True,
                               timeout=45 if os.environ.get("OIL_SHOOT_SLOW_HOST") else 25, encoding="utf-8")
 
+    def test_compare_builds_offline_with_inherited_sizes_and_safe_text(self):
+        (self.folder / "before.PNG").write_bytes((ROOT / "assets/logo.png").read_bytes())
+        title = '</script><img id="injected" src=x>'
+        self.data = {"mode": "compare", "lang": "en", "nativeViewport": "800x600", "items": [
+            {"name": title, "before": "before.PNG",
+             "after": {"kind": "html", "source": "sample.html", "interactive": True, "nativeViewport": "400x300"},
+             "points": [{"title": title, "beforePos": [0, 100], "afterPos": [42.5, 0]}, {"title": "No pin"}]},
+            {"name": "Second", "id": "item-1", "before": "sample.html",
+             "after": {"kind": "image", "source": "before.PNG"}}]}
+        self.save()
+        result = builder.build(self.folder)
+        self.assertEqual(result["candidates"], 2)
+        self.assertEqual(Path(result["output"]), self.folder.resolve() / "before-after.html")
+        page = Path(result["output"]).read_text(encoding="utf-8")
+        self.assertNotIn(title, page)
+        self.assertNotIn('src="comparison.js"', page)
+        self.assertNotIn('href="comparison.css"', page)
+        self.assertIn("data:font/ttf;base64,", page)
+        self.assertIn("connect-src 'none'", page)
+        first, second = self.payload(page)["items"]
+        self.assertEqual(first["points"], self.data["items"][0]["points"])
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(first["name"], title)
+        self.assertEqual(first["before"]["nativeViewport"], {"width": 800, "height": 600})
+        self.assertEqual(first["after"]["nativeViewport"], {"width": 400, "height": 300})
+        self.assertTrue(first["before"]["content"].startswith("data:image/png;base64,"))
+        self.assertIn("script-src 'unsafe-inline'", first["after"]["content"])
+        self.assertIn("script-src 'none'", second["before"]["content"])
+        self.assertNotIn("points", second)
+        with self.assertRaisesRegex(ValueError, "覆盖输入"):
+            builder.build(self.manifest, self.source, force=True)
+
+    def test_compare_local_urls_and_validation_before_overwrite(self):
+        self.data = {"mode": "compare", "items": [
+            {"name": "Live", "before": "http://localhost:8080/a",
+             "after": {"kind": "url", "source": "http://127.0.0.1:8081/b"}}]}
+        self.save()
+        with redirect_stderr(io.StringIO()) as warnings:
+            builder.build(self.manifest, self.output)
+        self.assertIn("serve", warnings.getvalue())
+        page = self.output.read_text(encoding="utf-8")
+        self.assertIn("connect-src http://127.0.0.1:8081 http://localhost:8080", page)
+        self.assertEqual(self.payload(page)["items"][0]["after"]["kind"], "url")
+        for pos in ([-1, 10], [0, 101], [True, 5], [0], [10, "20"], None):
+            with self.subTest(pos=pos):
+                self.data["items"][0].update(id="FAIL", before="https://example.org/", after=None,
+                                             points=[{"title": "Bad", "afterPos": pos}])
+                self.save()
+                with self.assertRaises(builder.ManifestError) as caught:
+                    builder.build(self.manifest, self.output, force=True)
+                for label in ("FAIL", "before", "after", "afterPos"):
+                    self.assertIn(label, str(caught.exception))
+                self.assertEqual(self.output.read_text(encoding="utf-8"), page)
+        for raw in ({"mode": "compare"}, {"mode": "compare", "items": []}, {"mode": "../invalid"}):
+            self.manifest.write_text(json.dumps(raw), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                builder.build(self.manifest, self.output, force=True)
+            self.assertEqual(self.output.read_text(encoding="utf-8"), page)
+
+    @unittest.skipUnless(shutil.which("node") and (shutil.which("google-chrome") or shutil.which("chromium") or
+                         Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").is_file()),
+                         "Chrome/Chromium is needed for comparison controls")
+    def test_compare_browser_pins_space_copy_and_language(self):
+        self.data = {"mode": "compare", "round": "07", "items": [
+            {"name": "<em>Demo</em>", "before": "sample.html", "after": "sample.html",
+             "points": [{"title": "First", "beforePos": [30, 50], "afterPos": [40, 30]},
+                        {"title": "Second", "afterPos": [80, 70]}, {"title": "Text"}]},
+            {"name": "Two", "before": "sample.html", "after": "sample.html"}]}
+        probe = r"""<script>
+(() => {
+  let copied;
+  Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{copied=text;}}});
+  const result = {lang:document.documentElement.lang, title:document.querySelector('h2').textContent,
+    badge:!document.querySelector('#pro-badge').hidden, button:document.querySelector('[data-view=side]').textContent};
+  const rows = document.querySelectorAll('.pt');
+  const pins = () => [...document.querySelectorAll('.pin.show')].map(n => n.textContent);
+  rows[0].dispatchEvent(new MouseEvent('mouseenter'));
+  result.hover = pins();
+  rows[0].click();
+  rows[1].dispatchEvent(new MouseEvent('mouseenter'));
+  result.one = pins();
+  rows[1].dispatchEvent(new MouseEvent('mouseleave'));
+  result.restored = pins();
+  document.querySelector('#after-frame').click();
+  const visible = () => !document.querySelector('#before-frame').parentElement.hidden;
+  result.peek = [visible()];
+  document.dispatchEvent(new KeyboardEvent('keydown',{code:'Space'}));
+  result.peek.push(visible());
+  document.dispatchEvent(new KeyboardEvent('keyup',{code:'Space',bubbles:true}));
+  result.peek.push(visible());
+  document.querySelector('#pick-btn').click();
+  document.querySelectorAll('#film button')[1].click();
+  result.empty = document.querySelector('.pts').hidden && document.querySelector('.item-sum').hidden;
+  const output=document.createElement('pre');
+  output.id='i18n-result';output.textContent=JSON.stringify({...result,copied});document.body.append(output);
+})();
+</script>"""
+        for lang, browser, expected, button in (("en", "zh-TW", "en", "Side by side"),
+                                                 (None, "zh-HK", "zh-CN", "并排")):
+            if lang:
+                self.data["lang"] = lang
+            else:
+                self.data.pop("lang", None)
+            self.save()
+            builder.build(self.manifest, self.output, force=True)
+            page = self.output.read_text(encoding="utf-8")
+            stub = "<script>Object.defineProperty(navigator,'language',{value:'" + browser + "'});</script>"
+            page = page.replace("<body>", "<body>" + stub).replace("</body>", probe + "</body>")
+            self.output.write_text(page, encoding="utf-8")
+            run = self.run_browser_probe(profile="compare-" + expected)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            result = json.loads(run.stdout)
+            self.assertEqual(result["lang"], expected)
+            self.assertEqual(result["button"], button)
+            self.assertEqual(result["title"], "<em>Demo</em>")
+            self.assertEqual(result["badge"], self.payload(page)["edition"] == "pro")
+            self.assertEqual(result["hover"], ["1", "1"])
+            self.assertEqual(result["one"], ["2"])
+            self.assertEqual(result["restored"], ["1", "1"])
+            self.assertEqual(result["peek"], [False, True, False])
+            self.assertTrue(result["empty"])
+            self.assertIn("<em>Demo</em>", result["copied"])
+            self.assertIn("07", result["copied"])
+
     def test_lang_is_optional_and_preserved_when_explicit(self):
         builder.build(self.manifest, self.output)
         self.assertNotIn("lang", self.payload(self.output.read_text(encoding="utf-8")))
