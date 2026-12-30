@@ -163,7 +163,8 @@ The open-source edition covers designing a new page from a blank start through v
 
 | Capability | Oil UI (Open Source) | Oil UI Pro |
 | --- | :---: | :---: |
-| Design direction: category framing, tone, distinct directions, comparison page | ✓ | ✓ |
+| Design direction: category framing, tone, distinct directions, offline direction & before/after comparison pages | ✓ | ✓ |
+| Multi-step interaction flow comparison page (storyboard overview & per-step review) | | ✓ |
 | Visual craft: hierarchy, typography, color, spacing, imagery, scroll storytelling | ✓ | ✓ |
 | Screenshot recreation & real-time 3D / pacing for interactive mini-games | ✓ | ✓ |
 | Companion open-source motion skill (`oil-motion-effect`) | ✓ (manual install) | ✓ (auto-installed) |

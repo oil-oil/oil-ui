@@ -474,7 +474,7 @@ class LocalAssets(HTMLParser):
 
 
 def embed_local_files(content: str, base: Path, root: Path, used: set[Path]) -> str:
-    return LocalAssets(content, base, root, used, False, shell=True).result()
+    return LocalAssets(content, base, root, used, True, shell=True).result()
 
 
 def ensure_head(content: str) -> str:
@@ -668,7 +668,67 @@ def inferred_name(kind: str, source: Path | None, url: str | None, index: int) -
     return f"候选 {index}"
 
 
+def template_for(mode: str) -> Path:
+    if mode == "explore":
+        return TEMPLATE
+    if mode == "compare":
+        return TEMPLATE.with_name("before-after.html")
+    if mode == "flow":
+        template = TEMPLATE.with_name(f"{mode}-compare.html")
+        if not template.is_file():
+            raise ValueError('当前版本不支持 mode: "flow"。请使用 "compare" 对照改前和改后，或使用 "explore" 比较设计方向。')
+        return template
+    raise ValueError(f"不支持的 manifest.mode：{mode}，请查看 --help")
+
+
+def change_points(points, where, attempt):
+    if not isinstance(points, list):
+        raise ValueError(f"{where}points 必须是数组")
+    result = []
+    for i, point in enumerate(points):
+        label = f"{where}points[{i}]."
+        if not isinstance(point, dict):
+            raise ValueError(f"{where}points[{i}] 必须是对象")
+        entry = {"title": attempt(lambda: text_field(point, "title", where=label))}
+        if "detail" in point:
+            entry["detail"] = attempt(lambda: text_field(point, "detail", where=label))
+        for key in ("beforePos", "afterPos"):
+            if key in point:
+                pos = point[key]
+                if not (isinstance(pos, list) and len(pos) == 2 and
+                        all(type(n) in (int, float) and 0 <= n <= 100 for n in pos)):
+                    raise ValueError(f"{label}{key} 必须是两个 0–100 的百分比数字 [x, y]")
+                entry[key] = pos
+        result.append(entry)
+    return result
+
+
+def screen_spec(value, where):
+    if isinstance(value, str):
+        value = {"source": value}
+    if not isinstance(value, dict):
+        raise ValueError(f"{where}必须是文件路径或画面对象")
+    spec = {k: value[k] for k in ("source", "url", "kind", "interactive", "nativeViewport") if k in value}
+    if "kind" not in spec:
+        source = text_field(spec, "url" if "url" in spec else "source", where=where)
+        if re.match(r"https?://", source, re.I):
+            spec["kind"] = "url"
+        elif Path(source).suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+            spec["kind"] = "image"
+        elif Path(source).suffix.lower() in (".html", ".htm"):
+            spec["kind"] = "html"
+        else:
+            raise ValueError(f"{where}无法识别画面类型，请填写 kind")
+    if "url" in spec and "source" in spec:
+        raise ValueError(f"{where}请只填 source 或 url 其中一个")
+    if spec["kind"] == "url" and "url" not in spec:
+        spec["url"] = spec.get("source")
+    return spec
+
+
 def _load_manifest_data(raw: dict, path: Path, *, include_manifest: bool) -> tuple[dict, set[Path]]:
+    mode = raw.get("mode", "explore")
+    template = template_for(mode)
     problems: list[str] = []
 
     def attempt(check):
@@ -692,7 +752,7 @@ def _load_manifest_data(raw: dict, path: Path, *, include_manifest: bool) -> tup
             problems.append('manifest.lang 只能是 "zh" 或 "en"')
         data["lang"] = raw["lang"]
     catalog_target = None
-    if "catalog" in raw:
+    if mode == "explore" and "catalog" in raw:
         raw_catalog = raw["catalog"]
         if raw_catalog is not False and raw_catalog is not None:
             resolved = attempt(lambda: catalog_link(raw_catalog, path.parent))
@@ -713,14 +773,19 @@ def _load_manifest_data(raw: dict, path: Path, *, include_manifest: bool) -> tup
                 else:
                     attempt(lambda: local_url(serve["url"], "serve.url "))
         data["serve"] = serve
-    candidates = raw.get("candidates")
+    group = {"explore": "candidates", "compare": "items", "flow": "steps"}[mode]
+    if mode != "explore":
+        data["mode"] = mode
+    if mode == "flow" and "summary" in raw:
+        data["summary"] = attempt(lambda: text_field(raw, "summary", where="manifest."))
+    candidates = raw.get(group)
     if not isinstance(candidates, list) or not candidates:
-        problems.append("candidates 至少需要一个候选")
+        problems.append("candidates 至少需要一个候选" if mode == "explore" else f"{group} 必须是非空数组")
         candidates = []
     seen = set()
     reserved = {c.get("id", "").strip() for c in candidates
                 if isinstance(c, dict) and isinstance(c.get("id"), str) and c.get("id", "").strip()}
-    inputs = {TEMPLATE.resolve()}
+    inputs = {template.resolve()}
     if include_manifest:
         inputs.add(path.resolve())
     output = []
@@ -731,32 +796,11 @@ def _load_manifest_data(raw: dict, path: Path, *, include_manifest: bool) -> tup
                             if isinstance(c, dict) and "nativeViewport" not in c)
         where = f"manifest（用于候选 {affected}）：" if affected else "manifest."
         viewport = attempt(lambda: native_viewport(raw["nativeViewport"], where))
-    for index, candidate in enumerate(candidates, 1):
-        if not isinstance(candidate, dict):
-            problems.append(f"第 {index} 个候选必须是对象")
-            continue
+
+    def preview(candidate, where, inherited, index):
         before = len(problems)
-        identifier = candidate.get("id")
-        if identifier is None:
-            identifier = f"candidate-{index}"
-            suffix = 2
-            while identifier in reserved or identifier in seen:
-                identifier = f"candidate-{index}-{suffix}"
-                suffix += 1
-        else:
-            if not isinstance(identifier, str) or not identifier.strip():
-                problems.append(f"第 {index} 个候选 id 必须是非空字符串")
-                identifier = None
-            else:
-                identifier = identifier.strip()
-                if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", identifier):
-                    problems.append(f'候选 id "{identifier}" 无效：只用小写字母、数字、连字符和下划线，以字母或数字开头，例如 "a" 或 "dir-2"')
-                elif identifier in seen:
-                    problems.append(f'候选 id "{identifier}" 重复了，每个候选要用不同的 id')
-                seen.add(identifier)
-        where = f"候选 {identifier}：" if identifier else f"第 {index} 个候选："
         candidate_viewport = (attempt(lambda: native_viewport(candidate["nativeViewport"], where))
-                              if "nativeViewport" in candidate else viewport)
+                              if "nativeViewport" in candidate else inherited)
         kind = candidate.get("kind", "html")
         if kind not in ("html", "image", "url"):
             problems.append(f'{where}kind 只能是 "html"、"image" 或 "url"，收到的是 {json.dumps(kind, ensure_ascii=False)}')
@@ -764,8 +808,9 @@ def _load_manifest_data(raw: dict, path: Path, *, include_manifest: bool) -> tup
         baseline = candidate.get("baseline", False)
         interactive = candidate.get("interactive", False)
         if not isinstance(baseline, bool) or not isinstance(interactive, bool):
-            problems.append(f"{where}baseline 和 interactive 必须是 true 或 false")
-        elif interactive and kind not in ("html", None):
+            fields = "baseline 和 interactive" if mode == "explore" else "interactive"
+            problems.append(f"{where}{fields} 必须是 true 或 false")
+        elif interactive and mode == "explore" and kind not in ("html", None):
             problems.append(f"{where}interactive 只用于 html 候选")
         source = url = None
         if kind == "url":
@@ -788,16 +833,10 @@ def _load_manifest_data(raw: dict, path: Path, *, include_manifest: bool) -> tup
                 source = attempt(source_file)
                 if source:
                     inputs.add(source)
-                    if kind == "image":
+                    if mode == "explore" and kind == "image":
                         image_sources.append(source)
-        colors = attempt(lambda: palette(candidate.get("palette"), where)) if "palette" in candidate else None
-        texts = {name: attempt(lambda name=name: text_field(candidate, name, where=where))
-                 for name in ("concept", "typography") if name in candidate}
-        candidate_name = (attempt(lambda: text_field(candidate, "name", where=where))
-                          if "name" in candidate else None)
-        traits = attempt(lambda: text_list(candidate, "traits", where=where)) if "traits" in candidate else None
         if len(problems) > before:
-            continue
+            return None
         try:
             content = url if kind == "url" else prepare_html(source, interactive, path.parent, inputs) if kind == "html" else prepare_image(source, inputs)
         except ValueError as exc:
@@ -805,20 +844,84 @@ def _load_manifest_data(raw: dict, path: Path, *, include_manifest: bool) -> tup
             if message.startswith(f"{source.name}: "):
                 message = message[len(source.name) + 2:]
             problems.append(f"{where}{source.name} {message}" if source else f"{where}{message}")
-            continue
-        if candidate_name is None:
-            candidate_name = inferred_name(kind, source, url, index)
-        output.append({
-            "id": identifier, "name": candidate_name, **texts,
-            **({"palette": colors} if colors is not None else {}),
-            **({"traits": traits} if traits is not None else {}), "kind": kind,
-            "content": content,
+            return None
+        return {
+            **({"name": inferred_name(kind, source, url, index)}
+               if mode == "explore" and "name" not in candidate else {}),
+            "kind": kind, "content": content,
             "sourceLabel": url if kind == "url" else source.name,
-            "baseline": baseline,
-            "interactive": interactive,
+            "interactive": interactive if kind == "html" else False,
             **({"nativeViewport": candidate_viewport} if candidate_viewport else {}),
+        }
+
+    for index, candidate in enumerate(candidates, 1):
+        if not isinstance(candidate, dict):
+            problems.append(f"第 {index} 个候选必须是对象")
+            continue
+        identifier = candidate.get("id")
+        if identifier is None:
+            prefix = {"explore": "candidate", "compare": "item", "flow": "step"}[mode]
+            identifier = f"{prefix}-{index}"
+            suffix = 2
+            while identifier in reserved or identifier in seen:
+                identifier = f"{prefix}-{index}-{suffix}"
+                suffix += 1
+        else:
+            if not isinstance(identifier, str) or not identifier.strip():
+                problems.append(f"第 {index} 个候选 id 必须是非空字符串")
+                identifier = None
+            else:
+                identifier = identifier.strip()
+                if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", identifier):
+                    problems.append(f'候选 id "{identifier}" 无效：只用小写字母、数字、连字符和下划线，以字母或数字开头，例如 "a" 或 "dir-2"')
+                elif identifier in seen:
+                    problems.append(f'候选 id "{identifier}" 重复了，每个候选要用不同的 id')
+                seen.add(identifier)
+        where = f"候选 {identifier}：" if identifier else f"第 {index} 个候选："
+        if mode != "explore":
+            where = f"{group}[{index - 1}]."
+            entry = {"id": identifier, "name": attempt(lambda: text_field(candidate, "name", where=where))}
+            fields = ("kind", "summary") if mode == "compare" else ("delta", "beforeNote", "afterNote")
+            for field in fields:
+                if field in candidate:
+                    entry[field] = attempt(lambda: text_field(candidate, field, where=where))
+            if mode == "compare" and "points" in candidate:
+                entry["points"] = attempt(lambda: change_points(candidate["points"], where, attempt))
+            omitted = candidate.get("omitted", False)
+            if not isinstance(omitted, bool) or (omitted and mode != "flow"):
+                problems.append(f"{where}omitted 无效")
+            if omitted is True and mode == "flow":
+                if candidate.get("after") is not None:
+                    problems.append(f"{where}omitted 为 true 时请省略 after 或设为 null")
+                entry["omitted"] = True
+            inherited = (attempt(lambda: native_viewport(candidate["nativeViewport"], where))
+                         if "nativeViewport" in candidate else viewport)
+            for side in ("before", "after"):
+                if side == "after" and entry.get("omitted"):
+                    continue
+                label = where + side + "."
+                spec = attempt(lambda: screen_spec(candidate.get(side), label))
+                if spec is not None:
+                    entry[side] = preview(spec, label, inherited, index)
+            output.append(entry)
+            continue
+
+        screen = preview(candidate, where, viewport, index)
+        colors = attempt(lambda: palette(candidate.get("palette"), where)) if "palette" in candidate else None
+        texts = {name: attempt(lambda name=name: text_field(candidate, name, where=where))
+                 for name in ("concept", "typography") if name in candidate}
+        candidate_name = (attempt(lambda: text_field(candidate, "name", where=where))
+                          if "name" in candidate else None)
+        traits = attempt(lambda: text_list(candidate, "traits", where=where)) if "traits" in candidate else None
+        if screen is None:
+            continue
+        output.append({
+            "id": identifier, "name": candidate_name, **texts, **screen,
+            **({"palette": colors} if colors is not None else {}),
+            **({"traits": traits} if traits is not None else {}),
+            "baseline": candidate.get("baseline", False),
         })
-    if sum(c["baseline"] for c in output) > 1:
+    if mode == "explore" and sum(c["baseline"] for c in output) > 1:
         problems.append("最多只能有一个基线候选（baseline: true）")
     if problems:
         raise ManifestError(problems)
@@ -832,8 +935,9 @@ def _load_manifest_data(raw: dict, path: Path, *, include_manifest: bool) -> tup
     if catalog_target is not None:
         inputs.add(catalog_target)
     # The current version always sits first so every direction is read against it.
-    output.sort(key=lambda c: not c["baseline"])
-    data["candidates"] = output
+    if mode == "explore":
+        output.sort(key=lambda c: not c["baseline"])
+    data[group] = output
     canonical = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     data["fingerprint"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
     return data, inputs
@@ -877,14 +981,18 @@ def load_input(source: Path | list[Path]) -> tuple[dict, set[Path]]:
     raise ValueError(f"输入应是候选目录、HTML 文件或 manifest.json：{path}")
 
 
-def build(source: Path | list[Path], output: Path, *, force: bool = False) -> dict:
-    output = output.resolve()
+def build(source: Path | list[Path], output: Path | None = None, *, force: bool = False) -> dict:
     data, inputs = load_input(source)
+    template_path = template_for(data.get("mode", "explore"))
+    if output is None:
+        first = (source if isinstance(source, Path) else source[0]).resolve()
+        output = (first if first.is_dir() else first.parent) / template_path.name
+    output = output.resolve()
     if output in inputs or output.is_relative_to(SKILL_ROOT):
         raise ValueError("输出不能覆盖输入或写进 Skill 安装目录")
     if output.exists() and not force:
         raise FileExistsError(f"输出已存在：{output}。要更新它就加 --force，要保留它就用 --output 换一个路径")
-    template = embed_local_files(TEMPLATE.read_text(encoding="utf-8"), TEMPLATE.parent, SKILL_ROOT, inputs)
+    template = embed_local_files(template_path.read_text(encoding="utf-8"), template_path.parent, SKILL_ROOT, inputs)
     skill_file = SKILL_ROOT / "SKILL.md"
     skill = skill_file.read_text(encoding="utf-8") if skill_file.is_file() else ""
     data["edition"] = "pro" if re.search(r"^name:\s*oil-ui-pro\s*$", skill, re.MULTILINE) else "open"
@@ -893,7 +1001,10 @@ def build(source: Path | list[Path], output: Path, *, force: bool = False) -> di
     if template.count(CONNECT_CSP) != 1:
         raise ValueError("模板连接策略入口缺失或重复")
     origins = set()
-    for candidate in data["candidates"]:
+    entries = data.get("candidates") or data.get("items") or data.get("steps")
+    screens = entries if "candidates" in data else (
+        item[side] for item in entries for side in ("before", "after") if side in item)
+    for candidate in screens:
         if candidate["kind"] == "url":
             parts = urlsplit(candidate["content"])
             # Browsers reject IPv6 literals in CSP source lists; probe their loopback alias.
@@ -920,7 +1031,7 @@ def build(source: Path | list[Path], output: Path, *, force: bool = False) -> di
             handle.write(page)
     if origins and "serve" not in data:
         print("提醒：本轮包含 url 候选，建议在 manifest 顶层补上 serve 启动方式，方便重新打开对比页。", file=sys.stderr)
-    return {"output": str(output), "candidates": len(data["candidates"]), "fingerprint": data["fingerprint"], "bytes": output.stat().st_size}
+    return {"output": str(output), "candidates": len(entries), "fingerprint": data["fingerprint"], "bytes": output.stat().st_size}
 
 
 HELP_EPILOG = """\
@@ -935,6 +1046,11 @@ HELP_EPILOG = """\
   {"candidates": [{"source": "a.html"}, {"source": "b.html"}]}
   source 是唯一必填字段。名称默认取 HTML 的 <title>，没有标题时取文件名。
   manifest 里的方向字段可补概念、字体、颜色和特征说明；省略的项目不会显示。
+
+改前 / 改后对照（默认输出 before-after.html）：
+  {"mode":"compare","items":[{"name":"首页","before":"old.png","after":"new.html"}]}
+  before 和 after 可写路径或对象，支持 kind、source、interactive、nativeViewport。
+  每项可加 kind、summary 和 points；每个改动填 title，可加 detail 和 beforePos、afterPos（百分比 [x,y]）。
 
 可选字段：
   schemaVersion     顶层 manifest 版本号，省略时按 1。
@@ -988,14 +1104,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="把候选页面组装成一个可以离线打开的风格对比页",
                                      epilog=HELP_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("inputs", type=Path, nargs="+", help="候选目录、HTML 文件或 manifest.json")
-    parser.add_argument("--output", type=Path, help="输出的 HTML 路径；不写时是输入旁边的 style-explorer.html")
+    parser.add_argument("--output", type=Path, help="输出的 HTML 路径，默认按模式生成在输入旁边")
     parser.add_argument("--force", action="store_true", help="输出文件已经存在时覆盖它")
     args = parser.parse_args(argv)
-    first = args.inputs[0].resolve()
-    output_dir = first if first.is_dir() else first.parent
-    output = args.output or output_dir / "style-explorer.html"
     try:
-        print(json.dumps(build(args.inputs, output, force=args.force), ensure_ascii=False))
+        print(json.dumps(build(args.inputs, args.output, force=args.force), ensure_ascii=False))
         return 0
     except (OSError, ValueError, TypeError) as exc:
         print(f"未生成对比页：{exc}", file=sys.stderr)

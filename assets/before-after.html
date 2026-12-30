@@ -1,0 +1,249 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title></title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="comparison.css">
+<style>
+.shell{min-height:calc(100vh - var(--bar-h));display:grid;grid-template-columns:minmax(0,1fr) 310px}
+.canvas{min-width:0;padding:34px 32px 48px;display:flex;flex-direction:column;justify-content:flex-start;gap:20px;position:relative}
+
+.side-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start;width:100%;max-width:1360px;margin:0 auto}
+.shot-col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.shot-cap{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.shot-tag{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--text)}
+.shot-sub{font-size:12px;color:var(--faint)}
+
+.shot-frame{position:relative;border-radius:6px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.08),0 24px 48px -30px rgba(0,0,0,.35);cursor:zoom-in;transition:box-shadow .25s,transform .4s var(--glide)}
+.shot-frame:hover{box-shadow:0 0 0 1px rgba(0,0,0,.18),0 34px 62px -30px rgba(0,0,0,.44);transform:translateY(-2px)}
+
+.pin{position:absolute;width:24px;height:24px;border-radius:50%;transform:translate(-50%,-50%) scale(.75);background:var(--ink);color:#fff;font-family:var(--mono);font-size:11.5px;font-weight:600;display:grid;place-items:center;box-shadow:0 0 0 2px #fff,0 6px 16px rgba(0,0,0,.32);opacity:0;pointer-events:none;transition:opacity .18s,transform .28s var(--pop)}
+.pin.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.pin.after-pin{background:var(--accent)}
+
+.single-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;max-width:1080px;margin:0 auto;flex-wrap:wrap}
+.item-title{font-size:19px;line-height:1.35;font-weight:600;margin-top:-8px}
+.item-sum{font-size:13.5px;line-height:1.7;color:var(--soft)}
+
+.pts{display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--line);padding-top:14px}
+.pts-cap{font-size:12px;color:var(--faint);margin-bottom:6px;display:flex;justify-content:space-between}
+.pt{text-align:left;padding:9px 10px;margin:0 -10px;border-radius:8px;display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;align-items:start;transition:background .15s}
+.pt:hover,.pt[aria-pressed=true]{background:var(--well)}
+.pt[aria-pressed=true]{background:var(--chip)}
+.pt-n{font-family:var(--mono);font-size:12px;color:var(--faint);padding-top:1px}
+.pt[aria-pressed=true] .pt-n{color:var(--accent);font-weight:600}
+.pt-t{display:block;font-size:13px;font-weight:500;color:var(--text);line-height:1.45}
+.pt-d{display:block;font-size:12px;color:var(--soft);line-height:1.6;margin-top:3px}
+
+.side-grid.single{grid-template-columns:minmax(0,1fr);max-width:1080px}
+.single .shot-cap{display:none}
+.single .shot-frame{cursor:auto;transform:none}
+.shot-col{width:100%;margin:0 auto}
+.shot-cap{flex-wrap:wrap}
+.shot-sub{overflow-wrap:anywhere}
+.shot-frame{width:100%}
+.shot-frame .pin{z-index:1}
+.pt:not(button){cursor:default;background:none}
+@media(max-width:1100px){.shell{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){
+  .canvas{padding:20px 16px 30px}
+  .side-grid{grid-template-columns:minmax(0,1fr)}
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-l">
+    <a class="brand" href="https://ui.oiloil.org" target="_blank" rel="noopener">
+      <img src="logo.png" alt=""><span class="wm">Oil UI</span><span id="pro-badge" class="pro-badge" hidden>PRO</span>
+    </a>
+    <span class="sep" aria-hidden="true"></span><span class="proj" id="project"></span>
+  </div>
+  <div class="seg" role="group" data-aria="view">
+    <span class="thumb" aria-hidden="true"></span>
+    <button data-view="side" data-label="side"></button>
+    <button data-view="single" data-label="single"></button>
+  </div>
+</header>
+<main class="shell">
+  <section class="canvas" data-aria="title">
+    <div class="single-bar" hidden>
+      <div class="seg" role="group" data-aria="single">
+        <span class="thumb" aria-hidden="true"></span>
+        <button data-side="after" data-label="seeAfter"></button>
+        <button data-side="before" data-label="seeBefore"></button>
+      </div>
+      <span class="shot-sub" data-label="hold"></span>
+    </div>
+    <div class="side-grid">
+      <div class="shot-col">
+        <div class="shot-cap">
+          <span class="shot-tag"><span class="pill" data-label="before"></span><span data-label="original"></span></span>
+          <span class="shot-sub" data-label="zoom"></span>
+        </div>
+        <div class="shot-frame" id="before-frame" data-aria="seeBefore"></div>
+      </div>
+      <div class="shot-col">
+        <div class="shot-cap">
+          <span class="shot-tag"><span class="pill after" data-label="after"></span><span data-label="updated"></span></span>
+          <span class="shot-sub" id="after-kind"></span>
+        </div>
+        <div class="shot-frame" id="after-frame" data-aria="seeAfter"></div>
+      </div>
+    </div>
+  </section>
+  <aside class="info">
+    <nav class="film" id="film" data-aria="pages"></nav>
+    <div class="info-body">
+      <span class="idx"></span><h2 class="item-title"></h2>
+      <p class="item-sum"></p>
+      <div class="pts"></div>
+      <button class="pick" id="pick-btn"><span data-label="confirm"></span> <kbd>P</kbd></button>
+      <p class="hint"><kbd>←</kbd> <kbd>→</kbd> <span data-label="pages"></span>　<kbd>Space</kbd> <span data-label="peek"></span><br>
+        <kbd>P</kbd> <span data-label="copy"></span></p>
+    </div>
+  </aside>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<script>
+const DATA = /*__OIL_UI_DATA__*/ null;
+</script>
+<script src="comparison.js"></script>
+<script>
+const items = DATA.items;
+const sides = ['before','after'];
+let current = 0, single = false, side = 'after', holding = false, pinned = null;
+setup({
+  zh: {
+    title:'改前 / 改后对照', side:'并排', single:'单张', seeAfter:'看改后', seeBefore:'看改前',
+    hold:'按住空格键可随时闪看原页面', original:'原页面', updated:'优化方案', zoom:'点击画面单张细看',
+    pages:'切换页面', changes:'主要改动', locate:'悬停或点击定位', confirm:'确认这版',
+    peek:'单张时按住看改前', copy:'复制确认结果给 Agent', choice:'确认采用改后版本', round:'轮次'
+  },
+  en: {
+    title:'Before & after', side:'Side by side', single:'Single', seeAfter:'Show after', seeBefore:'Show before',
+    hold:'Hold Space to see the original', original:'Original', updated:'Revision', zoom:'Click to enlarge',
+    pages:'Switch pages', changes:'Key changes', locate:'Hover or click to locate', confirm:'Choose revision',
+    peek:'Hold in single view to see the original', copy:'Copy choice for your agent', choice:'Use the revision', round:'Round'
+  }
+}, items, showItem);
+
+function showView() {
+  const visible = holding ? 'before' : side;
+  $('.side-grid').classList.toggle('single', single);
+  $('.single-bar').hidden = !single;
+  $$('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === (single ? 'single' : 'side')));
+  $$('[data-side]').forEach(b => b.setAttribute('aria-pressed', b.dataset.side === visible));
+  for (const key of sides) {
+    const box = $('#' + key + '-frame');
+    box.parentElement.hidden = single && key !== visible;
+    box.classList.toggle('inert', !single);
+    box.onclick = single ? null : () => { single = true; side = key; showView(); };
+    if (single) { box.removeAttribute('role'); box.removeAttribute('tabindex'); }
+    else { box.setAttribute('role','button'); box.tabIndex = 0; }
+    const frame = box.querySelector('iframe');
+    if (frame) frame.tabIndex = single ? 0 : -1;
+  }
+  place(holding);
+}
+
+function mark(index) {
+  const point = items[current].points?.[index];
+  for (const key of sides) {
+    const pin = $('#' + key + '-frame .pin');
+    const pos = point?.[key + 'Pos'];
+    pin.classList.toggle('show', !!pos);
+    if (!pos) continue;
+    pin.textContent = index + 1;
+    pin.style.left = 'clamp(14px, ' + pos[0] + '%, 100% - 14px)';
+    pin.style.top = 'clamp(14px, ' + pos[1] + '%, 100% - 14px)';
+  }
+}
+
+function showItem(i) {
+  current = i;
+  pinned = null;
+  if ($('.canvas').getBoundingClientRect().top < 0) window.scrollTo(0,0);
+  const item = items[i];
+  for (const key of sides) {
+    const box = $('#' + key + '-frame');
+    mount(box, item[key], item.name + ' · ' + ui[key], {width:1280,height:900}, single);
+    const pin = el('span', key === 'before' ? 'pin' : 'pin after-pin');
+    pin.setAttribute('aria-hidden','true');
+    box.append(pin);
+  }
+  $('#after-kind').textContent = item.kind || '';
+  $('#after-kind').hidden = !item.kind;
+  $('.item-sum').textContent = item.summary || '';
+  $('.item-sum').hidden = !item.summary;
+  const list = $('.pts');
+  list.replaceChildren();
+  list.hidden = !item.points?.length;
+  if (!list.hidden) {
+    const cap = el('div','pts-cap');
+    cap.append(el('span',null,ui.changes));
+    if (item.points.some(p => p.beforePos || p.afterPos)) cap.append(el('span',null,ui.locate));
+    list.append(cap);
+    item.points.forEach((p, n) => {
+      const hasPin = p.beforePos || p.afterPos;
+      const row = el(hasPin ? 'button' : 'div','pt');
+      const body = el('span');
+      body.append(el('span','pt-t',p.title));
+      if (p.detail) body.append(el('span','pt-d',p.detail));
+      row.append(el('span','pt-n',number(n)),body);
+      if (hasPin) {
+        row.setAttribute('aria-pressed','false');
+        row.onmouseenter = () => mark(n);
+        row.onmouseleave = () => mark(pinned);
+        row.onclick = () => {
+          pinned = pinned === n ? null : n;
+          $$('.pt[aria-pressed]').forEach(b => b.setAttribute('aria-pressed', pinned === n && b === row));
+          mark(pinned);
+        };
+      }
+      list.append(row);
+    });
+  }
+  selectEntry(i,item);
+  showView();
+}
+
+function choose() {
+  const item = items[current];
+  copyText([DATA.project, ui.round + ' ' + DATA.round, ui.choice, number(current) + ' ' + item.name, item.kind]
+    .filter(Boolean).join(' · '));
+}
+$('#pick-btn').onclick = choose;
+$$('[data-view]').forEach(b => b.onclick = () => {
+  holding = false; single = b.dataset.view === 'single'; showView();
+});
+$$('[data-side]').forEach(b => b.onclick = () => { side = b.dataset.side; showView(); });
+for (const key of sides) {
+  const box = $('#' + key + '-frame');
+  box.onkeydown = e => {
+    if (!single && (e.key === 'Enter' || e.code === 'Space')) {
+      e.preventDefault(); box.click(); $('[data-side=' + side + ']').focus();
+    }
+  };
+}
+document.addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.code === 'Space' && single) {
+    e.preventDefault();
+    if (!holding) { holding = true; showView(); }
+  } else if (e.key === 'ArrowLeft' && current > 0) showItem(current - 1);
+  else if (e.key === 'ArrowRight' && current < items.length - 1) showItem(current + 1);
+  else if (e.key.toLowerCase() === 'p' && !e.repeat) choose();
+});
+function release() {
+  if (holding) { holding = false; showView(); }
+}
+window.addEventListener('keyup', e => { if (e.code === 'Space') release(); });
+window.addEventListener('blur', release);
+showItem(0);
+</script>
+</body>
+</html>
