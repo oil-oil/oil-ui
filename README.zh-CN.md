@@ -2,11 +2,13 @@
 
 # Oil UI
 
-[![GitHub Stars](https://img.shields.io/github/stars/oil-oil/oil-ui?style=flat-square&color=292e2b)](https://github.com/oil-oil/oil-ui/stargazers) [![Latest Release](https://img.shields.io/github/v/release/oil-oil/oil-ui?style=flat-square&color=4a5d4e&label=version)](https://github.com/oil-oil/oil-ui/releases) [![License: MIT](https://img.shields.io/github/license/oil-oil/oil-ui?style=flat-square&color=60675f)](LICENSE) [![skills.sh](https://img.shields.io/badge/skills.sh-install-4a5d4e?style=flat-square)](https://www.skills.sh/oil-oil/oil-ui/oil-ui) [![在线画廊](https://img.shields.io/badge/在线画廊-141_件真实作品-3d5a45?style=flat-square)](https://ui.oiloil.org/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=badge-gallery) [![Skill Comparison](https://img.shields.io/badge/skill_comparison-4_skills-5b533b?style=flat-square)](https://ui.oiloil.org/guide/ui-design-skills-tested/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=badge-benchmark)
+[![GitHub Stars](https://img.shields.io/github/stars/oil-oil/oil-ui?style=flat-square&color=292e2b)](https://github.com/oil-oil/oil-ui/stargazers) [![Latest Release](https://img.shields.io/github/v/release/oil-oil/oil-ui?style=flat-square&color=4a5d4e&label=version)](https://github.com/oil-oil/oil-ui/releases) [![License: MIT](https://img.shields.io/github/license/oil-oil/oil-ui?style=flat-square&color=60675f)](LICENSE) [![skills.sh](https://img.shields.io/badge/skills.sh-install-4a5d4e?style=flat-square)](https://www.skills.sh/oil-oil/oil-ui/oil-ui) [![在线画廊](https://img.shields.io/badge/在线画廊-交互案例-3d5a45?style=flat-square)](https://ui.oiloil.org/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=badge-gallery) [![Skill Comparison](https://img.shields.io/badge/skill_comparison-4_skills-5b533b?style=flat-square)](https://ui.oiloil.org/guide/ui-design-skills-tested/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=badge-benchmark)
 
-给 AI 编程 Agent 用的全流程 UI/UX 设计 Skill——覆盖**从 0 到 1 界面设计**、**按需 3 方向同屏对比**、**截图与原型还原**、**独立真实浏览器盲审**、**老项目 UI 与流程翻新**及 **`DESIGN.md` 规范治理**，支持 Claude Code、Codex、Cursor 及任意兼容 `SKILL.md` 的 Agent。
+Oil UI 是给 Claude Code、Codex 和 Cursor 用的开源 UI 设计 Skill。写下需求，就能做出可运行的网页、App 界面、后台或组件。默认先定一个方向，也可以要求把三套方案放在同一个 HTML 页面里对比。
 
-**[浏览 141 件在线真实作品 →](https://ui.oiloil.org/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=hero-cta-gallery)** · **[核心工作流](#核心工作流全景)** · **[90 秒快速上手](#快速上手)** · **[交互式原理展厅](https://ui.oiloil.org/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=hero-cta-intro)** · **[4 款 Skill 怎么选](https://ui.oiloil.org/guide/ui-design-skills-tested/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=hero-cta-benchmark)**
+想[去掉界面的 AI 味](https://ui.oiloil.org/guide/fix-ai-ui-slop/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=hero-antislop)，可以直接说「去掉嵌套卡片，突出主操作，再用桌面和手机截图检查布局」。改造已有项目或维护 `DESIGN.md` 设计规范时，可以用 Oil UI Pro。
+
+**[浏览交互案例 →](https://ui.oiloil.org/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=hero-cta-gallery)** · **[核心工作流](#核心工作流全景)** · **[90 秒快速上手](#快速上手)** · **[交互式原理展厅](https://ui.oiloil.org/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=hero-cta-intro)** · **[4 款 Skill 怎么选](https://ui.oiloil.org/guide/ui-design-skills-tested/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=hero-cta-benchmark)**
 
 <p align="center">
   <a href="https://ui.oiloil.org/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=hero-banner"><img src="./assets/readme/hero.webp" width="100%" alt="Oil UI 实机效果：同一句 AI 建站与开发平台 Orvo 需求，生成 3 套构图、配色与视觉主角完全不同的官网首页：01 Launch Garden、02 Open Doorway、03 Side by Side"></a>
@@ -32,7 +34,7 @@ Oil UI 不只用于多方向对比——默认先推荐一个明确方向直接�
 
 ## 快速上手
 
-**先在线看效果（免安装）：** 直接打开 [141 件可交互在线作品](https://ui.oiloil.org/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=quickstart-gallery)（每件附原始提示词与制作模型），或先逛一遍 [交互式原理与方法展厅](https://ui.oiloil.org/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=quickstart-intro)。
+**先在线看效果（免安装）：** 直接打开 [可交互的在线作品](https://ui.oiloil.org/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=quickstart-gallery)（每件附原始提示词与制作模型），或先逛一遍 [交互式原理与方法展厅](https://ui.oiloil.org/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-zh&utm_content=quickstart-intro)。
 
 **本地跑起来（约 90 秒）：**
 

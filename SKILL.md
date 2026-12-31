@@ -1,6 +1,6 @@
 ---
 name: oil-ui
-description: "UI design skill for Claude Code, Cursor, Codex & AI coding agents: design, refine, and review frontend interfaces for websites, apps, dashboards, and components with visual direction exploration, 3-direction side-by-side HTML comparison on request, DESIGN.md conflict checks, and real-browser screenshot review. Defers to oil-ui-pro when installed. 设计、改进和评审网站、App、后台与组件的界面：探索设计方向、按需生成多风格同屏对比页、排查设计规范（DESIGN.md）冲突，并基于真实截图打磨视觉层级；按请求交付对比页、设计说明、设计稿或可运行界面。只负责设计判断，不用于纯业务逻辑、接口构建、无界面变化的代码整理，或改法已完全明确的日常修改（如改文案、调数量、删指定元素、复用现有样式，哪怕带有“优化”字样）。已安装 oil-ui-pro 时交给 oil-ui-pro。"
+description: "Open-source UI design skill for Claude Code, Codex, Cursor and other AI coding agents. Build and review websites, apps, dashboards and components. Fix UI slop such as nested cards and weak hierarchy with real-browser screenshot review. Supports 3-direction side-by-side HTML comparison on request and DESIGN.md conflict checks. Defers to oil-ui-pro when installed. 开源 UI 设计 Skill，设计、改进和评审网站、App、后台与组件的界面，去掉嵌套卡片等常见的 AI 味：探索设计方向、按需生成多风格同屏对比页、排查设计规范（DESIGN.md）冲突，并基于真实截图打磨视觉层级；按请求交付对比页、设计说明、设计稿或可运行界面。只负责设计判断，不用于纯业务逻辑、接口构建、无界面变化的代码整理，或改法已完全明确的日常修改（如改文案、调数量、删指定元素、复用现有样式，哪怕带有“优化”字样）。已安装 oil-ui-pro 时交给 oil-ui-pro。"
 allowed-tools:
   - Bash(sh *check_update.sh*)
   - Bash(python3 *check_update.py*)
@@ -14,7 +14,7 @@ metadata:
 
 # oil-ui
 
-Interface & UI design workflow for AI coding agents — establishes a clear visual north star, builds 3-direction side-by-side comparisons on request, audits `DESIGN.md` conflicts, and polishes websites, apps, dashboards, and components against real-browser screenshots.
+Oil UI is an open-source UI design skill for Claude Code, Codex and Cursor. It helps fix AI slop in UI design by replacing nested cards with clear spacing and hierarchy. It can compare three design directions side by side in HTML on request, flag `DESIGN.md` conflicts and review desktop and mobile screenshots in a real browser.
 
 先定下一句设计北极星，再让构图、字体、色彩、素材和交互都朝它靠拢，做出一眼认得出来的界面。克制是留下最有力量的选择、删掉没有贡献的元素，不是把所有风格磨成中庸。业务流程设计、简化步骤和任务走查交给开源配套 Skill `oil-ux`；要做界面但操作流程还没定时，若已安装它，先调用它定流程，再回到这里实现，最终的视觉实现、验收和交付由本 Skill 负责。
 
