@@ -2,11 +2,13 @@
 
 # Oil UI
 
-[![GitHub Stars](https://img.shields.io/github/stars/oil-oil/oil-ui?style=flat-square&color=292e2b)](https://github.com/oil-oil/oil-ui/stargazers) [![Latest Release](https://img.shields.io/github/v/release/oil-oil/oil-ui?style=flat-square&color=4a5d4e&label=version)](https://github.com/oil-oil/oil-ui/releases) [![License: MIT](https://img.shields.io/github/license/oil-oil/oil-ui?style=flat-square&color=60675f)](LICENSE) [![skills.sh](https://img.shields.io/badge/skills.sh-install-4a5d4e?style=flat-square)](https://www.skills.sh/oil-oil/oil-ui/oil-ui) [![Live Gallery](https://img.shields.io/badge/live_gallery-141_examples-3d5a45?style=flat-square)](https://ui.oiloil.org/ja/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=badge-gallery) [![Skill Comparison](https://img.shields.io/badge/skill_comparison-4_skills-5b533b?style=flat-square)](https://ui.oiloil.org/ja/guide/ui-design-skills-tested/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=badge-benchmark)
+[![GitHub Stars](https://img.shields.io/github/stars/oil-oil/oil-ui?style=flat-square&color=292e2b)](https://github.com/oil-oil/oil-ui/stargazers) [![Latest Release](https://img.shields.io/github/v/release/oil-oil/oil-ui?style=flat-square&color=4a5d4e&label=version)](https://github.com/oil-oil/oil-ui/releases) [![License: MIT](https://img.shields.io/github/license/oil-oil/oil-ui?style=flat-square&color=60675f)](LICENSE) [![skills.sh](https://img.shields.io/badge/skills.sh-install-4a5d4e?style=flat-square)](https://www.skills.sh/oil-oil/oil-ui/oil-ui) [![Live Gallery](https://img.shields.io/badge/gallery-live_demos-3d5a45?style=flat-square)](https://ui.oiloil.org/ja/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=badge-gallery) [![Skill Comparison](https://img.shields.io/badge/skill_comparison-4_skills-5b533b?style=flat-square)](https://ui.oiloil.org/ja/guide/ui-design-skills-tested/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=badge-benchmark)
 
-AI コーディングエージェント向けの総合 UI/UX デザインスキル——**0→1 の界面設計**、**必要に応じた 3 方向並列比較**、**スクリーンショット再現**、**実ブラウザでの独立ブラインドレビュー**、**既存プロジェクト刷新**、**`DESIGN.md` 整備**まで、Claude Code・Codex・Cursor など `SKILL.md` 対応エージェントで一貫実行できます。
+Oil UI は Claude Code、Codex、Cursor で使えるオープンソースの UI デザインスキルです。要件をもとに、実際に動くウェブサイトやアプリ画面、ダッシュボード、コンポーネントを作れます。通常は一つの案から始めますが、希望すれば三つの案を一つの HTML ページで比較できます。
 
-**[141 件の事例 →](https://ui.oiloil.org/ja/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=hero-cta-gallery)** · **[主なワークフロー](#主なワークフロー)** · **[クイックスタート](#クイックスタート)** · **[仕組みガイド](https://ui.oiloil.org/ja/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=hero-cta-intro)** · **[実測比較](https://ui.oiloil.org/ja/guide/ui-design-skills-tested/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=hero-cta-benchmark)**
+[AI が作ったような画一的な UI を改善する](https://ui.oiloil.org/ja/guide/fix-ai-ui-slop/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=hero-antislop)には、「入れ子のカードを減らして、主な操作を目立たせ、パソコンとスマホのスクリーンショットで確認して」と頼んでみてください。既存プロジェクトの改修や `DESIGN.md` の整備には Oil UI Pro が使えます。
+
+**[事例を見る →](https://ui.oiloil.org/ja/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=hero-cta-gallery)** · **[主なワークフロー](#主なワークフロー)** · **[クイックスタート](#クイックスタート)** · **[仕組みガイド](https://ui.oiloil.org/ja/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=hero-cta-intro)** · **[実測比較](https://ui.oiloil.org/ja/guide/ui-design-skills-tested/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=hero-cta-benchmark)**
 
 <p align="center">
   <a href="https://ui.oiloil.org/ja/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=hero-banner"><img src="./assets/readme/hero.en.webp" width="100%" alt="Oil UI の実出力：AI ウェブサイトビルダー Orvo に対する同一のブリーフから生成した 3 つの異なるランディングページ方向（01 Launch Garden、02 Open Doorway、03 Side by Side）"></a>
@@ -32,7 +34,7 @@ Oil UI は単なる比較生成ツールではありません。通常は 1 つ�
 
 ## クイックスタート
 
-**まずはブラウザで確認（インストール不要）：** [141 件のライブ事例](https://ui.oiloil.org/ja/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=quickstart-gallery)（実際のプロンプトと使用モデル付き）や、[仕組みと事例ガイド](https://ui.oiloil.org/ja/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=quickstart-intro)をご覧いただけます。
+**まずはブラウザで確認（インストール不要）：** [ライブ事例](https://ui.oiloil.org/ja/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=quickstart-gallery)（実際のプロンプトと使用モデル付き）や、[仕組みと事例ガイド](https://ui.oiloil.org/ja/intro/?utm_source=github&utm_medium=referral&utm_campaign=readme-ja&utm_content=quickstart-intro)をご覧いただけます。
 
 **ローカルで試す（約 90 秒）：**
 
