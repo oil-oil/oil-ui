@@ -63,7 +63,7 @@
 .film .ft.chosen::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--ink);display:inline-block;margin-left:8px;vertical-align:middle}
 .info-body{padding:20px 20px 24px;display:flex;flex-direction:column;gap:16px}
 .idx{font-size:48px;line-height:.9;font-weight:200;letter-spacing:-.02em;color:var(--faint)}.info .name{font-size:20px;line-height:1.35;margin-top:-6px}.north{font-size:14px;line-height:1.7;color:var(--text)}
-.big-sw{display:grid;gap:6px}.big-sw div{display:grid;grid-template-columns:32px 1fr;align-items:center;gap:10px;font-family:var(--mono);font-size:12.5px;color:var(--soft)}.big-sw i{height:20px;border-radius:4px;box-shadow:inset 0 0 0 1px #00000017}
+.big-sw{display:grid;gap:4px}.big-sw .sw-btn{display:grid;grid-template-columns:32px 1fr;align-items:center;gap:10px;width:100%;padding:3px 6px 3px 3px;border-radius:6px;text-align:left;font-family:var(--mono);font-size:12.5px;color:var(--soft);transition:background .15s,color .15s,box-shadow .15s}.big-sw .sw-btn:hover{background:var(--well);color:var(--text);box-shadow:inset 0 0 0 1px var(--line-2)}.big-sw .sw-btn:active{transform:scale(.99)}.big-sw i{height:20px;border-radius:4px;box-shadow:inset 0 0 0 1px #00000017}
 .info .pick{align-self:stretch;padding:8px 14px;font-size:13.5px}
 .tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.tool{font-size:13px;padding:5px 12px;border-radius:6px;color:var(--soft);box-shadow:inset 0 0 0 1px var(--line-2);transition:color .15s,background .2s}.tool:hover{color:var(--text)}.tool[aria-pressed=true]{background:var(--accent);color:#fff;box-shadow:none}
 .hint{font-size:12px;line-height:1.9;color:var(--faint)}.hint kbd{font-family:var(--mono);font-size:12px;padding:0 5px;border-radius:4px;box-shadow:inset 0 0 0 1px var(--line-2);color:var(--soft)}
@@ -161,7 +161,8 @@ const I18N = {
     "peek": "点击单张查看 · 实际尺寸",
     "fit": "适应窗口",
     "actual": "实际尺寸 100%",
-    "keyboardHint": "<kbd>←</kbd> <kbd>→</kbd> 切换方向　<kbd>P</kbd> 选择并复制<br><kbd>Esc</kbd> 回到并排",
+    "copyColor": "复制色值 {color}",
+    "keyboardHint": "<kbd>←</kbd> <kbd>→</kbd> / <kbd>1</kbd>–<kbd>9</kbd> 切换方向　<kbd>V</kbd> 切换视口<br><kbd>P</kbd> 选择并复制　<kbd>Esc</kbd> 回到并排",
     "selectedCopy": "已选择 · 复制",
     "select": "选择",
     "selectDirection": "选这个方向",
@@ -207,7 +208,8 @@ const I18N = {
     "peek": "Click to view alone · actual size",
     "fit": "Fit to window",
     "actual": "Actual size (100%)",
-    "keyboardHint": "<kbd>←</kbd> <kbd>→</kbd> Switch direction · <kbd>P</kbd> Select and copy<br><kbd>Esc</kbd> Back to compare",
+    "copyColor": "Copy color {color}",
+    "keyboardHint": "<kbd>←</kbd> <kbd>→</kbd> / <kbd>1</kbd>–<kbd>9</kbd> Switch direction · <kbd>V</kbd> Viewport<br><kbd>P</kbd> Select and copy · <kbd>Esc</kbd> Back to compare",
     "selectedCopy": "Selected · Copy",
     "select": "Select",
     "selectDirection": "Choose this direction",
@@ -355,7 +357,7 @@ function t(key, values={}) {
  }
  function renderInfo(dir){
   const c=byId[st.current],body=$('#info-body');
-  const sw=el('div','big-sw');(c.palette||[]).forEach(h=>{const d=el('div');const x=el('i');x.style.background=h;d.append(x,h.toUpperCase());sw.append(d);});
+  const sw=el('div','big-sw');(c.palette||[]).forEach(h=>{const hex=h.toUpperCase(),btn=el('button','sw-btn');btn.type='button';btn.dataset.swatch=hex;const label=t('copyColor',{color:hex});btn.title=label;btn.setAttribute('aria-label',label);const x=el('i');x.style.background=h;btn.append(x,hex);btn.addEventListener('click',()=>copy(hex));sw.append(btn);});
   const tools=el('div','tools');const z=el('button','tool',zoomActual?t('fit'):t('actual'));z.id='zoom';z.type='button';z.setAttribute('aria-pressed',String(zoomActual));z.addEventListener('click',toggleZoom);tools.append(z);
   const hint=el('p','hint');hint.innerHTML=t('keyboardHint');
   const blocks=[el('span','idx',no(c)),el('h2','name',c.name)];
@@ -428,7 +430,10 @@ function t(key, values={}) {
  if(C.every(c=>c.nativeViewport||c.kind==='image'))$('[data-i18n-aria-label="viewportLabel"]').style.display='none';
  $('#prev').addEventListener('click',()=>step(-1));$('#next').addEventListener('click',()=>step(1));
  document.addEventListener('keydown',e=>{
-  if(e.target.closest?.('textarea,input,summary')||e.metaKey||e.ctrlKey||e.altKey||st.layout!=='loupe')return;
+  if(e.target.closest?.('textarea,input,summary')||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.key>='1'&&e.key<='9'){const target=shown()[Number(e.key)-1];if(target){if(st.layout==='loupe')go(target.id);else setLayout('loupe',target.id);}return;}
+  if(e.key.toLowerCase()==='v'){if($('[data-i18n-aria-label="viewportLabel"]').style.display!=='none'){st.viewport=st.viewport==='desktop'?'mobile':'desktop';save();morph(render,'reshape');}return;}
+  if(st.layout!=='loupe')return;
   if(e.key==='ArrowLeft')step(-1);else if(e.key==='ArrowRight')step(1);else if(e.key==='Escape')setLayout('compare');else if(e.key.toLowerCase()==='p')choose(st.current);
  });
  function syncBars(){root.style.setProperty('--bar-h',`${$('#bar').offsetHeight}px`);placeThumbs(true);placeFilm(true);refit();}

@@ -1483,6 +1483,56 @@ finally{clearTimeout(deadline);chrome.kill();}
         self.assertEqual(observed["hidden"], True)
         self.assertIsNone(observed["href"])
 
+    def test_python_39_version_gate(self):
+        with patch.object(builder.sys, "version_info", (3, 9, 0)):
+            with io.StringIO() as out, patch.object(sys, "stdout", out):
+                code = builder.main([str(self.manifest), "--output", str(self.output)])
+        self.assertEqual(code, 0)
+        self.assertTrue(self.output.is_file())
+        err = io.StringIO()
+        with patch.object(builder.sys, "version_info", (3, 8, 19)), redirect_stderr(err):
+            code = builder.main([str(self.manifest), "--output", str(self.output), "--force"])
+        self.assertEqual(code, 2)
+        self.assertIn("Python 3.9", err.getvalue())
+
+    @unittest.skipUnless(shutil.which("node") and (shutil.which("google-chrome") or shutil.which("chromium") or
+                         Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").is_file()),
+                         "Chrome/Chromium is needed for swatch copy and keyboard shortcut checks")
+    def test_rendered_swatch_copy_and_keyboard_shortcuts(self):
+        self.data["candidates"].append(dict(self.data["candidates"][0], id="b", name="方向二", palette=["#112233", "#abcdef"]))
+        self.save()
+        builder.build(self.manifest, self.output)
+        probe = r"""<script>
+(async()=>{
+ const copied=[];
+ Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>copied.push(text)},configurable:true});
+ document.dispatchEvent(new KeyboardEvent('keydown',{key:'2',bubbles:true}));
+ const after2={loupe:!document.querySelector('#loupe').hidden,current:document.querySelector('.slide.is-current')?.dataset.id};
+ document.querySelector('.sw-btn[data-swatch="#ABCDEF"]').click();
+ await Promise.resolve();
+ document.dispatchEvent(new KeyboardEvent('keydown',{key:'1',bubbles:true}));
+ const after1=document.querySelector('.slide.is-current')?.dataset.id;
+ document.dispatchEvent(new KeyboardEvent('keydown',{key:'v',bubbles:true}));
+ const afterV1=document.querySelector('[data-viewport=mobile]').getAttribute('aria-pressed');
+ document.dispatchEvent(new KeyboardEvent('keydown',{key:'V',bubbles:true}));
+ const afterV2=document.querySelector('[data-viewport=desktop]').getAttribute('aria-pressed');
+ const savedKeys=Object.keys(JSON.parse(localStorage.getItem(`oil-ui:${DATA.fingerprint}`)));
+ const out=document.createElement('pre');out.id='ux-result';
+ out.textContent=JSON.stringify({after2,copied,after1,afterV1,afterV2,savedKeys});
+ document.body.append(out);
+})();
+</script>"""
+        self.output.write_text(self.output.read_text(encoding="utf-8").replace("</body></html>", probe + "</body></html>"), encoding="utf-8")
+        run = self.run_browser_probe("ux-result", "chrome-ux")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        observed = json.loads(run.stdout)
+        self.assertEqual(observed["after2"], {"loupe": True, "current": "b"})
+        self.assertEqual(observed["copied"], ["#ABCDEF"])
+        self.assertEqual(observed["after1"], "a")
+        self.assertEqual(observed["afterV1"], "true")
+        self.assertEqual(observed["afterV2"], "true")
+        self.assertEqual(set(observed["savedKeys"]), {"layout", "viewport", "current", "chosen"})
+
 
 if __name__ == "__main__":
     unittest.main()
