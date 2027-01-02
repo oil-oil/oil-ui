@@ -89,7 +89,7 @@ HTML 和图片候选只需填写 `source`；本机地址候选按上表填写 `u
 python3 <skill>/scripts/build_explorer.py <候选目录或 manifest.json>
 ```
 
-没有 `python3` 命令时换成 `python` 或 `py -3`。默认输出在输入旁边：`explore` 模式为 `style-explorer.html`，`compare` 模式为 `before-after.html`，也可用 `--output` 指定路径。修改输入后加 `--force` 重新生成。生成器会把要改的地方一次列出来；运行不了生成器时，把候选留给用户直接看，说明对比页尚未组装，不临时另写一套工具。
+没有 `python3` 命令时换成 `python` 或 `py -3`。默认输出在输入旁边：`explore` 模式为 `style-explorer.html`，`compare` 模式为 `before-after.html`，也可用 `--output` 指定路径。修改输入后加 `--force` 重新生成。只要用户要求视觉对比多个方向或设计稿，必须运行本生成器组装标准对比页，不得静默手写自定义对比 HTML（如 `index.html`、`design-review.html`）绕过；交付前核对生成器已运行且交付链接指向其输出文件。生成器会把要改的地方一次列出来；确实无法运行时，直接把独立候选文件留给用户并如实说明失败原因，不临时另写一套工具。
 
 有本机地址候选时，交付时让开发服务器开着。用户之后说“打开对比页”：读 manifest 里的 `serve`，在 `cwd` 里后台运行 `command`，等 `url` 能访问了再打开对比页。
 

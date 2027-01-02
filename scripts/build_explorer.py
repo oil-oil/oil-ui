@@ -1083,7 +1083,7 @@ HELP_EPILOG = """\
   id 用小写字母、数字、连字符或下划线，不重复；palette 推荐用十六进制色值数组，
   也能从描述文字中提取颜色，一个有效色值都没有时才报错。
 
-需要 Python 3.10 或更新版本。产物不能写进 Skill 目录。Skill 更新以后，
+需要 Python 3.9 或更新版本。产物不能写进 Skill 目录。Skill 更新以后，
 已经生成的对比页不会跟着变，用原来的 manifest 加 --force 重新生成。
 写错时会把 manifest 里所有要改的地方一次列出来，旧的对比页不会被改动。
 成功时在标准输出打印一行 JSON：output、candidates、fingerprint、bytes。"""
@@ -1098,8 +1098,8 @@ def utf8_output() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     utf8_output()
-    if sys.version_info < (3, 10):
-        print("需要 Python 3.10 或更新版本", file=sys.stderr)
+    if sys.version_info < (3, 9):
+        print("需要 Python 3.9 或更新版本", file=sys.stderr)
         return 2
     parser = argparse.ArgumentParser(description="把候选页面组装成一个可以离线打开的风格对比页",
                                      epilog=HELP_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
